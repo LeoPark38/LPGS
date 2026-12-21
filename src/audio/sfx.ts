@@ -34,12 +34,21 @@ function noise(ac: AudioContext, dur: number, vol: number): void {
   src.start();
 }
 
+function loadMuted(): boolean {
+  try { return localStorage.getItem(STORAGE_KEY) === '1'; } catch { return false; }
+}
+
 export const sfx = {
-  muted: typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY) === '1',
+  muted: loadMuted(),
 
   setMuted(v: boolean): void {
     this.muted = v;
-    localStorage.setItem(STORAGE_KEY, v ? '1' : '0');
+    try { localStorage.setItem(STORAGE_KEY, v ? '1' : '0'); } catch { /* 저장 불가 환경: 이번 실행 동안만 유지 */ }
+  },
+
+  /** 사용자 입력(터치) 안에서 호출: 오디오를 미리 깨워 두어 AI 차례 소리도 나게 한다. */
+  unlock(): void {
+    audio();
   },
 
   /** 첫 사용자 입력 이후에 호출해야 소리가 난다(브라우저 자동재생 정책). */

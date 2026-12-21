@@ -1,0 +1,29 @@
+import type * as Phaser from 'phaser';
+import type { BattleScene } from './scenes/BattleScene';
+import type { ShotInput } from './logic/types';
+
+declare global {
+  interface Window {
+    __BOOM__?: {
+      scene(): string;
+      state(): ReturnType<BattleScene['getState']> | null;
+      fire(input: ShotInput): void;
+      skipOverlay(): void;
+    };
+  }
+}
+
+/** 개발·테스트 빌드에서만 window.__BOOM__ 으로 게임 상태를 노출한다. */
+export function registerTestHooks(game: Phaser.Game): void {
+  if (import.meta.env.PROD) return;
+  const battle = () => {
+    const s = game.scene.getScene('Battle') as BattleScene | null;
+    return s && game.scene.isActive('Battle') ? s : null;
+  };
+  window.__BOOM__ = {
+    scene: () => game.scene.getScenes(true)[0]?.scene.key ?? '',
+    state: () => battle()?.getState() ?? null,
+    fire: (input) => battle()?.hookFire(input),
+    skipOverlay: () => battle()?.hookSkipOverlay(),
+  };
+}
