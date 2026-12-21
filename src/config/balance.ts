@@ -38,3 +38,11 @@ export const AI = {
   easy: { angleNoise: 8, powerNoise: 12 },
   normal: { angleNoise: 1.5, powerNoise: 2.5 },
 };
+
+export const ONLINE = {
+  TURN_GRACE_SEC: 5,      // 상대 차례 시간이 끝나고 이만큼 더 기다린 뒤 내가 대신 턴을 넘김
+  FORFEIT_SEC: 120,       // 상대 연결이 끊긴 지 이만큼 지나면 기권 승리
+  CODE_LENGTH: 5,
+  CODE_ALPHABET: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', // 0/O, 1/I/L 제외
+  LOBBY_STALE_SEC: 60,    // 빠른 대전 대기 자리가 이보다 오래되면 무시하고 새로 차지
+};

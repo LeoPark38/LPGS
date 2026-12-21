@@ -8,13 +8,18 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "e2e": "playwright test --trace off"
+    "e2e": "playwright test --trace off",
+    "emulators": "firebase emulators:start --only database,auth",
+    "test:online": "firebase emulators:exec --only database,auth \"vitest run --config vitest.online.config.ts\""
   },
   "dependencies": {
+    "firebase": "^13.5.1",
     "phaser": "^4.3.0"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@playwright/test": "1.63.0",
+    "firebase-tools": "~15.40.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
