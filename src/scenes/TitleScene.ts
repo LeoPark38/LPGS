@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
-import { addButton, toast, type MenuButton } from '../render/button';
+import { addButton, type MenuButton } from '../render/button';
 import { sfx } from '../audio/sfx';
+import { clearSession, loadSession } from '../online/session';
 import { MENU } from './layout';
 import { COLORS, FONT } from '../config/assets';
 import { WORLD_H, WORLD_W } from '../config/balance';
@@ -19,8 +20,6 @@ export class TitleScene extends Phaser.Scene {
       fontFamily: FONT, fontSize: '96px', fontStyle: 'bold', color: '#ffd93d', stroke: '#000000', strokeThickness: 10,
     }).setOrigin(0.5);
 
-    const comingSoon = () => toast(this, WORLD_W / 2, WORLD_H - 60, '준비 중입니다');
-
     // vs 컴퓨터 → 같은 줄에 [쉬움][보통]
     const ai = addButton(this, MENU.ai.x, MENU.ai.y, 'vs 컴퓨터', () => { ai.setVisible(false); aiSub.forEach((b) => b.setVisible(true)); });
     const aiSub = [
@@ -28,13 +27,13 @@ export class TitleScene extends Phaser.Scene {
       addButton(this, MENU.normal.x, MENU.normal.y, '보통', () => this.start({ kind: 'ai', difficulty: 'normal' }), 180),
     ];
 
-    addButton(this, MENU.online.x, MENU.online.y, 'vs 온라인', comingSoon);
+    addButton(this, MENU.online.x, MENU.online.y, 'vs 온라인', () => this.scene.start('Lobby', { kind: 'quick' }));
 
     // vs 친구 → 같은 줄에 [같은 폰으로][초대코드로]
     const friend = addButton(this, MENU.friend.x, MENU.friend.y, 'vs 친구', () => { friend.setVisible(false); friendSub.forEach((b) => b.setVisible(true)); });
     const friendSub = [
       addButton(this, MENU.localPlay.x, MENU.localPlay.y, '같은 폰으로', () => this.start({ kind: 'local' }), 180),
-      addButton(this, MENU.invite.x, MENU.invite.y, '초대코드로', comingSoon, 180),
+      addButton(this, MENU.invite.x, MENU.invite.y, '초대코드로', () => this.scene.start('Lobby', { kind: 'invite' }), 180),
     ];
     [...aiSub, ...friendSub].forEach((b: MenuButton) => b.setVisible(false));
 
@@ -45,6 +44,26 @@ export class TitleScene extends Phaser.Scene {
     }, 180, 52);
 
     this.input.on('pointerdown', () => sfx.unlock());
+    void this.offerResume();
+  }
+
+  /** 진행 중인 온라인 대전이 있으면 [대전 이어하기]를 보여 준다 (저장된 대전이 있을 때만 서버에 묻는다) */
+  private async offerResume(): Promise<void> {
+    const session = loadSession();
+    if (!session) return;
+    try {
+      const [{ connectOnline }, { get, ref }] = await Promise.all([import('../online/firebase'), import('firebase/database')]);
+      const o = await connectOnline();
+      const meta = (await get(ref(o.db, `rooms/${session.roomId}/meta`))).val();
+      const live = meta && !meta.result && (meta.status === 'playing' || meta.players?.[1]);
+      if (!live) { clearSession(); return; }
+      if (!this.scene.isActive()) return;
+      addButton(this, MENU.resume.x, MENU.resume.y, '▶ 대전 이어하기', () => {
+        this.scene.start('Battle', { mode: { kind: 'online', ...session } });
+      }, 320);
+    } catch {
+      /* 오프라인 등: 이어하기 버튼 없이 메뉴만 */
+    }
   }
 
   private start(mode: import('./BattleScene').BattleMode): void {

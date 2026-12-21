@@ -12,7 +12,10 @@ import { Hud } from '../render/hud';
 import { COLORS, FONT } from '../config/assets';
 import { SIM_DT, TAP_CANCEL_PX, TURN_SECONDS, WEAPONS, WORLD_H, WORLD_W } from '../config/balance';
 
-export type BattleMode = { kind: 'local' } | { kind: 'ai'; difficulty: 'easy' | 'normal' };
+export type BattleMode =
+  | { kind: 'local' }
+  | { kind: 'ai'; difficulty: 'easy' | 'normal' }
+  | { kind: 'online'; roomId: string; me: PlayerIndex; from: 'quick' | 'invite' };
 type Phase = 'overlay' | 'aiming' | 'flying' | 'over';
 
 const AIM_GRAB_RADIUS = 120;
@@ -324,6 +327,8 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private playerNames(): [string, string] {
-    return this.mode.kind === 'ai' ? ['나', '컴퓨터'] : ['플레이어 1', '플레이어 2'];
+    if (this.mode.kind === 'ai') return ['나', '컴퓨터'];
+    if (this.mode.kind === 'online') return this.mode.me === 0 ? ['나', '상대'] : ['상대', '나'];
+    return ['플레이어 1', '플레이어 2'];
   }
 }

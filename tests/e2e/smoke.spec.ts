@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { MENU } from '../../src/scenes/layout';
 
-const scene = (page: Page) => page.evaluate(() => window.__BOOM__?.scene() ?? '');
 const state = (page: Page) => page.evaluate(() => window.__BOOM__!.state());
 const click = (page: Page, p: { x: number; y: number }) => page.mouse.click(p.x, p.y);
 
@@ -34,15 +33,17 @@ test('vs computer: AI takes its turn', async ({ page }) => {
   await page.waitForFunction((t) => { const s = window.__BOOM__!.state(); return !!s && (s.turnNumber >= t + 2 || s.winner !== null); }, before, { timeout: 20_000 });
 });
 
-test('online and invite show coming-soon and stay on Title', async ({ page }) => {
+test('online and invite open the lobby and can go back', async ({ page }) => {
   await openTitle(page);
   await click(page, MENU.online);
-  await page.waitForTimeout(300);
-  expect(await scene(page)).toBe('Title');
+  await page.waitForFunction(() => window.__BOOM__!.scene() === 'Lobby');
+  // 에뮬레이터 없이 실행하면 연결 실패 화면이 뜬다: 어느 화면이든 아래 버튼으로 메인에 돌아온다
+  await page.waitForFunction(() => ['searching', 'error'].includes(window.__BOOM__!.lobbyState()?.phase ?? ''));
+  await click(page, MENU.lobbyCancel);
+  await page.waitForFunction(() => window.__BOOM__!.scene() === 'Title');
   await click(page, MENU.friend);
   await click(page, MENU.invite);
-  await page.waitForTimeout(300);
-  expect(await scene(page)).toBe('Title');
+  await page.waitForFunction(() => window.__BOOM__!.scene() === 'Lobby');
 });
 
 test('result screen: retry starts a new battle and home returns to Title', async ({ page }) => {

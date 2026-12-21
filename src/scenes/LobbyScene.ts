@@ -1,0 +1,200 @@
+import * as Phaser from 'phaser';
+import type { Online } from '../online/firebase';
+import type { PlayerIndex } from '../logic/types';
+import { saveSession } from '../online/session';
+import { addButton, toast } from '../render/button';
+import { MENU } from './layout';
+import { COLORS, FONT } from '../config/assets';
+import { ONLINE, WORLD_H, WORLD_W } from '../config/balance';
+
+type Kind = 'quick' | 'invite';
+type Phase = 'connecting' | 'searching' | 'choose' | 'hosting' | 'entering' | 'error';
+type Rooms = typeof import('../online/rooms');
+
+/** 온라인 로비: 빠른 대전 대기 / 방 만들기(코드 표시·공유) / 코드 입력 */
+export class LobbyScene extends Phaser.Scene {
+  private kind: Kind = 'quick';
+  private phase: Phase = 'connecting';
+  private code: string | null = null;
+  private ui: Phaser.GameObjects.GameObject[] = [];
+  private cleanup: (() => Promise<void> | void) | null = null;
+  private leaving = false;
+
+  constructor() {
+    super('Lobby');
+  }
+
+  init(data: { kind?: Kind }): void {
+    this.kind = data.kind ?? 'quick';
+    this.phase = 'connecting';
+    this.code = null;
+    this.ui = [];
+    this.cleanup = null;
+    this.leaving = false;
+  }
+
+  getLobbyState(): { phase: string; code: string | null } {
+    return { phase: this.phase, code: this.code };
+  }
+
+  create(): void {
+    this.add.graphics()
+      .fillGradientStyle(COLORS.sky[0], COLORS.sky[0], COLORS.sky[1], COLORS.sky[1], 1)
+      .fillRect(0, 0, WORLD_W, WORLD_H);
+    this.add.text(WORLD_W / 2, 110, this.kind === 'quick' ? 'vs 온라인' : 'vs 친구 (초대코드)', style(56)).setOrigin(0.5);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { void this.cleanup?.(); });
+    this.show('connecting', [this.label('연결 중...')]);
+    void this.connect();
+  }
+
+  private async connect(): Promise<void> {
+    try {
+      const [{ connectOnline }, rooms] = await Promise.all([import('../online/firebase'), import('../online/rooms')]);
+      const o = await connectOnline();
+      if (this.leaving) return;
+      if (this.kind === 'quick') this.startQuick(o, rooms);
+      else this.showChoose(o, rooms);
+    } catch {
+      this.showError();
+    }
+  }
+
+  // ---- 빠른 대전 ----
+  private startQuick(o: Online, rooms: Rooms): void {
+    const q = rooms.quickMatch(o);
+    const started = this.time.now;
+    const status = this.label('상대 찾는 중... 0초');
+    const timer = this.time.addEvent({
+      delay: 1000, loop: true,
+      callback: () => status.setText(`상대 찾는 중... ${Math.floor((this.time.now - started) / 1000)}초`),
+    });
+    this.cleanup = () => { timer.remove(); return q.cancel(); };
+    this.show('searching', [status, this.button(MENU.lobbyCancel, '취소', () => this.backToTitle())]);
+    q.result.then(
+      ({ roomId, me }) => { this.cleanup = null; this.goBattle(roomId, me); },
+      (e: Error) => { if (e.message !== 'cancelled') this.showError(); },
+    );
+  }
+
+  // ---- 초대코드 ----
+  private showChoose(o: Online, rooms: Rooms): void {
+    this.show('choose', [
+      this.button(MENU.createRoom, '방 만들기', () => void this.host(o, rooms), 220),
+      this.button(MENU.enterCode, '코드 입력', () => this.enterCode(o, rooms), 220),
+      this.button(MENU.lobbyCancel, '돌아가기', () => this.backToTitle()),
+    ]);
+  }
+
+  private async host(o: Online, rooms: Rooms): Promise<void> {
+    this.show('connecting', [this.label('방 만드는 중...')]);
+    let created: { roomId: string; code: string | null };
+    try {
+      created = await rooms.createRoom(o, true);
+    } catch {
+      this.showError();
+      return;
+    }
+    const { roomId, code } = created;
+    this.code = code;
+    const stopWatch = rooms.watchRoom(o, roomId, {
+      onRoom: (r) => { if (r.players[1]) { stopWatch(); this.cleanup = null; this.goBattle(roomId, 0); } },
+      onTurn: () => {}, onPresence: () => {},
+    });
+    this.cleanup = async () => { stopWatch(); await rooms.removeRoom(o, roomId, code).catch(() => {}); };
+    const shareText = `BoomCrash 같이 하자! 초대코드: ${code}`;
+    this.show('hosting', [
+      this.label('친구에게 이 코드를 알려 주세요', 240, 26),
+      this.add.text(WORLD_W / 2, 330, code ?? '', style(96)).setOrigin(0.5).setColor('#ffd93d'),
+      this.button(MENU.share, '공유하기', () => void this.share(shareText)),
+      this.label('친구를 기다리는 중...', 540, 24),
+      this.button(MENU.lobbyCancel, '취소', () => this.backToTitle()),
+    ]);
+  }
+
+  private enterCode(o: Online, rooms: Rooms): void {
+    const input = this.add.dom(WORLD_W / 2, 330, 'input', [
+      'width:300px', 'height:72px', 'font-size:44px', 'text-align:center', 'letter-spacing:10px',
+      'text-transform:uppercase', 'border-radius:8px', 'border:3px solid #222',
+    ].join(';'));
+    const el = input.node as HTMLInputElement;
+    el.maxLength = ONLINE.CODE_LENGTH;
+    el.setAttribute('autocapitalize', 'characters');
+    el.setAttribute('aria-label', '초대코드');
+    el.addEventListener('input', () => {
+      el.value = [...el.value.toUpperCase()].filter((c) => ONLINE.CODE_ALPHABET.includes(c)).join('');
+    });
+    let busy = false;
+    const submit = async () => {
+      if (busy) return;
+      if (el.value.length !== ONLINE.CODE_LENGTH) { toast(this, WORLD_W / 2, WORLD_H - 60, '5자리 코드를 입력해 주세요'); return; }
+      busy = true;
+      try {
+        const r = await rooms.joinByCode(o, el.value);
+        if ('roomId' in r) { this.goBattle(r.roomId, 1); return; }
+        toast(this, WORLD_W / 2, WORLD_H - 60, r.error === 'not-found' ? '코드를 찾을 수 없어요' : '이미 시작된 방이에요');
+      } catch {
+        toast(this, WORLD_W / 2, WORLD_H - 60, '인터넷 연결을 확인해 주세요');
+      } finally {
+        busy = false;
+      }
+    };
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter') void submit(); });
+    this.show('entering', [
+      this.label('친구에게 받은 코드를 입력하세요', 240, 26),
+      input,
+      this.button(MENU.join, '입장', () => void submit()),
+      this.button(MENU.lobbyCancel, '돌아가기', () => this.showChoose(o, rooms)),
+    ]);
+    el.focus();
+  }
+
+  private async share(text: string): Promise<void> {
+    try {
+      if (navigator.share) { await navigator.share({ text }); return; }
+      await navigator.clipboard.writeText(text);
+      toast(this, WORLD_W / 2, WORLD_H - 60, '복사했어요');
+    } catch {
+      toast(this, WORLD_W / 2, WORLD_H - 60, '코드를 직접 알려 주세요');
+    }
+  }
+
+  // ---- 공통 ----
+  private goBattle(roomId: string, me: PlayerIndex): void {
+    if (this.leaving) return;
+    this.leaving = true;
+    saveSession({ roomId, me, from: this.kind });
+    this.scene.start('Battle', { mode: { kind: 'online', roomId, me, from: this.kind } });
+  }
+
+  private backToTitle(): void {
+    if (this.leaving) return;
+    this.leaving = true;
+    this.scene.start('Title'); // cleanup은 SHUTDOWN에서
+  }
+
+  private showError(): void {
+    this.cleanup = null;
+    this.show('error', [
+      this.label('인터넷 연결을 확인해 주세요'),
+      this.button(MENU.lobbyCancel, '돌아가기', () => this.backToTitle()),
+    ]);
+  }
+
+  private show(phase: Phase, objs: Phaser.GameObjects.GameObject[]): void {
+    this.ui.forEach((o) => o.destroy());
+    this.ui = objs;
+    this.phase = phase;
+  }
+
+  private label(s: string, y = 330, size = 32): Phaser.GameObjects.Text {
+    return this.add.text(WORLD_W / 2, y, s, style(size)).setOrigin(0.5);
+  }
+
+  private button(p: { x: number; y: number }, s: string, onClick: () => void, w?: number) {
+    return addButton(this, p.x, p.y, s, onClick, w);
+  }
+}
+
+function style(size: number): Phaser.Types.GameObjects.Text.TextStyle {
+  return { fontFamily: FONT, fontSize: `${size}px`, fontStyle: 'bold', color: COLORS.uiText, stroke: '#000000', strokeThickness: Math.max(3, size / 10) };
+}

@@ -4,6 +4,7 @@ import { COLORS } from './config/assets';
 import { BattleScene } from './scenes/BattleScene';
 import { ResultScene } from './scenes/ResultScene';
 import { TitleScene } from './scenes/TitleScene';
+import { LobbyScene } from './scenes/LobbyScene';
 import { registerTestHooks } from './testHooks';
 
 const game = new Phaser.Game({
@@ -13,7 +14,8 @@ const game = new Phaser.Game({
   height: WORLD_H,
   backgroundColor: COLORS.sky[0],
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-  scene: [TitleScene, BattleScene, ResultScene],
+  dom: { createContainer: true }, // 로비의 코드 입력칸
+  scene: [TitleScene, LobbyScene, BattleScene, ResultScene],
 });
 
 registerTestHooks(game);
