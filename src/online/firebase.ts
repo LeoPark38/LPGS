@@ -4,6 +4,8 @@ import type { Database } from 'firebase/database';
 export interface Online { db: Database; uid: string }
 
 const EMULATOR_PROJECT = 'demo-boomcrash';
+/** 에뮬레이터는 firebase.json 의 보안 규칙을 이 이름의 DB에만 적용한다 */
+const EMULATOR_DB = `${EMULATOR_PROJECT}-default-rtdb`;
 
 export function useEmulator(): boolean {
   return import.meta.env.VITE_USE_EMULATOR === '1';
@@ -15,7 +17,7 @@ export function onlineConfig(): FirebaseOptions {
   if (useEmulator()) {
     return {
       apiKey: 'demo-key', projectId: EMULATOR_PROJECT, appId: 'demo-app',
-      databaseURL: `http://127.0.0.1:9000?ns=${EMULATOR_PROJECT}`,
+      databaseURL: `http://127.0.0.1:9000?ns=${EMULATOR_DB}`,
     };
   }
   return {
