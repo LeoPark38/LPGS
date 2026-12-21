@@ -5,6 +5,7 @@ import type { TitleScene } from './scenes/TitleScene';
 import type { ResultScene } from './scenes/ResultScene';
 import type { ShotInput, Winner } from './logic/types';
 import { devOverrides } from './config/devOverrides';
+import { handleBack } from './platform/back';
 import { ONLINE } from './config/balance';
 
 declare global {
@@ -17,6 +18,7 @@ declare global {
       startBattle(mode: BattleMode, seed?: number): void;
       showResult(winner: Winner, mode: BattleMode, forfeitBy?: 0 | 1 | null): void;
       lobbyState(): { phase: string; code: string | null } | null;
+      back(): void;
       titleState(): { resumeShown: boolean } | null;
       resultState(): { winner: Winner; forfeitBy: 0 | 1 | null } | null;
     };
@@ -47,6 +49,7 @@ export function registerTestHooks(game: Phaser.Game): void {
     },
     resultState: () => (game.scene.isActive('Result') ? (game.scene.getScene('Result') as ResultScene).getResultState() : null),
     titleState: () => (game.scene.isActive('Title') ? { resumeShown: (game.scene.getScene('Title') as TitleScene).resumeShown } : null),
+    back: () => handleBack(game),
     lobbyState: () => (game.scene.isActive('Lobby') ? (game.scene.getScene('Lobby') as LobbyScene).getLobbyState() : null),
     showResult: (winner, mode, forfeitBy = null) => {
       game.scene.getScenes(true)[0]?.scene.start('Result', { winner, mode, forfeitBy });

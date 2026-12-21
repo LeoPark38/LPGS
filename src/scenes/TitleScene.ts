@@ -2,17 +2,23 @@ import * as Phaser from 'phaser';
 import { addButton, type MenuButton } from '../render/button';
 import { sfx } from '../audio/sfx';
 import { clearSession, loadSession } from '../online/session';
+import { exitApp, type BackHandler } from '../platform/back';
 import { MENU } from './layout';
 import { COLORS, FONT } from '../config/assets';
 import { WORLD_H, WORLD_W } from '../config/balance';
 
 /** 타이틀 + 메인 메뉴: vs 컴퓨터 / vs 온라인 / vs 친구 */
-export class TitleScene extends Phaser.Scene {
+export class TitleScene extends Phaser.Scene implements BackHandler {
   /** [대전 이어하기] 버튼이 떠 있는지 (테스트 훅용) */
   resumeShown = false;
 
   constructor() {
     super('Title');
+  }
+
+  /** 폰 뒤로가기: 앱 닫기 */
+  onBack(): void {
+    void exitApp();
   }
 
   create(): void {

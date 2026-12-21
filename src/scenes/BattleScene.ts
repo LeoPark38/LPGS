@@ -17,6 +17,7 @@ import { addButton } from '../render/button';
 import { COLORS, FONT } from '../config/assets';
 import { ONLINE, SIM_DT, TURN_SECONDS, WEAPONS, WORLD_H, WORLD_W } from '../config/balance';
 import { devOverrides } from '../config/devOverrides';
+import type { BackHandler } from '../platform/back';
 
 export type BattleMode =
   | { kind: 'local' }
@@ -31,7 +32,7 @@ const STYLES: TerrainStyle[] = ['hills', 'valley', 'mountain'];
 const OPPONENT_MOVE_MS = 400;
 const SERVER_RESULT_WAIT_MS = 3000;
 
-export class BattleScene extends Phaser.Scene {
+export class BattleScene extends Phaser.Scene implements BackHandler {
   private mode: BattleMode = { kind: 'local' };
   private seed = 0;
   private match: Match | null = null;
@@ -190,6 +191,7 @@ export class BattleScene extends Phaser.Scene {
       me: this.mode.kind === 'online' ? this.mode.me : null,
       opponentOnline: this.online ? this.online.opponentOfflineMs() === null : null,
       ended: this.finished,
+      dialog: !!this.dialog,
     };
   }
 
@@ -490,6 +492,13 @@ export class BattleScene extends Phaser.Scene {
     addButton(this, WORLD_W / 2, WORLD_H / 2 + 50, '메인으로', () => this.scene.start('Title'));
   }
 
+  /** 폰 뒤로가기: 나가기 확인 창을 열고, 열려 있으면 닫는다 */
+  onBack(): void {
+    if (this.dialog) { this.closeDialog(); return; }
+    if (!this.match) { this.scene.start('Title'); return; } // 온라인 연결 중
+    this.confirmExit();
+  }
+
   // ---- 나가기 ----
   private confirmExit(): void {
     if (this.dialog || this.phase === 'over') return;
@@ -499,12 +508,14 @@ export class BattleScene extends Phaser.Scene {
     const label = this.add.text(WORLD_W / 2, WORLD_H / 2 - 50, online ? '나가면 기권패가 됩니다.\n나갈까요?' : '대전을 그만두고 메인으로 갈까요?',
       { ...textStyle(32), align: 'center' }).setOrigin(0.5);
     const yes = addButton(this, WORLD_W / 2 - 100, WORLD_H / 2 + 50, '나가기', () => this.exit(), 180);
-    const no = addButton(this, WORLD_W / 2 + 100, WORLD_H / 2 + 50, '계속하기', () => {
-      this.dialog?.destroy();
-      this.dialog = undefined;
-      if (!online && this.phase === 'aiming' && this.isHumanTurn()) this.timer.resume();
-    }, 180);
+    const no = addButton(this, WORLD_W / 2 + 100, WORLD_H / 2 + 50, '계속하기', () => this.closeDialog(), 180);
     this.dialog = this.add.container(0, 0, [bg, label, yes, no]);
+  }
+
+  private closeDialog(): void {
+    this.dialog?.destroy();
+    this.dialog = undefined;
+    if (this.mode.kind !== 'online' && this.phase === 'aiming' && this.isHumanTurn()) this.timer.resume();
   }
 
   private exit(): void {

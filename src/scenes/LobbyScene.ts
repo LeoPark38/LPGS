@@ -2,6 +2,7 @@ import * as Phaser from 'phaser';
 import type { Online } from '../online/firebase';
 import type { PlayerIndex } from '../logic/types';
 import { saveSession } from '../online/session';
+import type { BackHandler } from '../platform/back';
 import { addButton, toast } from '../render/button';
 import { MENU } from './layout';
 import { COLORS, FONT } from '../config/assets';
@@ -12,7 +13,7 @@ type Phase = 'connecting' | 'searching' | 'choose' | 'hosting' | 'entering' | 'e
 type Rooms = typeof import('../online/rooms');
 
 /** 온라인 로비: 빠른 대전 대기 / 방 만들기(코드 표시·공유) / 코드 입력 */
-export class LobbyScene extends Phaser.Scene {
+export class LobbyScene extends Phaser.Scene implements BackHandler {
   private kind: Kind = 'quick';
   private phase: Phase = 'connecting';
   private code: string | null = null;
@@ -31,6 +32,11 @@ export class LobbyScene extends Phaser.Scene {
     this.ui = [];
     this.cleanup = null;
     this.leaving = false;
+  }
+
+  /** 폰 뒤로가기: 메인으로 (대기 중이던 방·자리는 정리됨) */
+  onBack(): void {
+    this.backToTitle();
   }
 
   getLobbyState(): { phase: string; code: string | null } {

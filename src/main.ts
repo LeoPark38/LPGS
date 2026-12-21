@@ -6,6 +6,7 @@ import { ResultScene } from './scenes/ResultScene';
 import { TitleScene } from './scenes/TitleScene';
 import { LobbyScene } from './scenes/LobbyScene';
 import { registerTestHooks } from './testHooks';
+import { listenBackButton } from './platform/back';
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -19,3 +20,4 @@ const game = new Phaser.Game({
 });
 
 registerTestHooks(game);
+void listenBackButton(game);

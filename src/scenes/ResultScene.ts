@@ -2,12 +2,18 @@ import * as Phaser from 'phaser';
 import type { PlayerIndex, Winner } from '../logic/types';
 import type { BattleMode } from './BattleScene';
 import { addButton } from '../render/button';
+import type { BackHandler } from '../platform/back';
 import { MENU } from './layout';
 import { FONT } from '../config/assets';
 import { WORLD_H, WORLD_W } from '../config/balance';
 
 /** 결과 화면: 다시하기(같은 모드, 새 맵 / 온라인은 로비) / 메인으로 */
-export class ResultScene extends Phaser.Scene {
+export class ResultScene extends Phaser.Scene implements BackHandler {
+  /** 폰 뒤로가기: 메인으로 */
+  onBack(): void {
+    this.scene.start('Title');
+  }
+
   /** 테스트 훅용 */
   getResultState() {
     return { winner: this.winner, forfeitBy: this.forfeitBy };

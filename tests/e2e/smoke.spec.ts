@@ -116,3 +116,26 @@ test('weapon selection resets to basic for the next player', async ({ page }) =>
   await page.waitForFunction((n) => { const st = window.__BOOM__!.state()!; return st.turnNumber > n && st.phase === 'overlay'; }, s.turnNumber, { timeout: 10_000 });
   expect((await state(page))!.selected).toBe('basic');
 });
+
+// ---- 폰 뒤로가기 버튼 (웹에서는 테스트 훅으로 같은 동작을 실행) ----
+test('back button in battle asks before leaving, and back again closes the question', async ({ page }) => {
+  await localBattle(page);
+  await page.mouse.click(640, 200);
+  await page.evaluate(() => window.__BOOM__!.back());
+  expect((await state(page))!.dialog).toBe(true);
+  await page.evaluate(() => window.__BOOM__!.back());
+  expect((await state(page))!.dialog).toBe(false);
+  expect(await page.evaluate(() => window.__BOOM__!.scene())).toBe('Battle');
+});
+
+test('back button on lobby and result goes to the title', async ({ page }) => {
+  await openTitle(page);
+  await click(page, MENU.online);
+  await page.waitForFunction(() => window.__BOOM__!.scene() === 'Lobby');
+  await page.evaluate(() => window.__BOOM__!.back());
+  await page.waitForFunction(() => window.__BOOM__!.scene() === 'Title');
+  await page.evaluate(() => window.__BOOM__!.showResult(0, { kind: 'local' }));
+  await page.waitForFunction(() => window.__BOOM__!.scene() === 'Result');
+  await page.evaluate(() => window.__BOOM__!.back());
+  await page.waitForFunction(() => window.__BOOM__!.scene() === 'Title');
+});
