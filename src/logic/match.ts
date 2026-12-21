@@ -83,6 +83,14 @@ export class Match {
     this.wind = this.rollWind();
   }
 
+  /** 온라인 기록 적용 전용: 현재 플레이어 탱크 위치·연료를 그대로 설정한다(검증 없음). */
+  placeTank(pos: { x: number; y: number; fuel: number }): void {
+    const t = this.tanks[this.current];
+    t.x = pos.x;
+    t.y = pos.y;
+    t.fuel = pos.fuel;
+  }
+
   canFire(weapon: WeaponId): boolean {
     if (this.winner !== null) return false;
     const ammo = this.tanks[this.current].ammo[weapon];
