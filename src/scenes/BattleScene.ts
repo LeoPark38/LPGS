@@ -185,6 +185,7 @@ export class BattleScene extends Phaser.Scene {
       tanks: m.tanks.map((t) => ({ x: t.x, y: t.y, fuel: t.fuel, ammo: { ...t.ammo } })),
       me: this.mode.kind === 'online' ? this.mode.me : null,
       opponentOnline: this.online ? this.online.opponentOfflineMs() === null : null,
+      ended: this.finished,
     };
   }
 
@@ -340,12 +341,14 @@ export class BattleScene extends Phaser.Scene {
         onReady: (room, records) => {
           loading.destroy();
           this.setupBattle(proto.replay(room.setup, records));
-          if (room.winner === null && this.match!.winner === null) this.startTurn();
-          else this.phase = 'over';
+          if (room.winner !== null) this.phase = 'over'; // 결과는 onOver 로 온다
+          else if (this.match!.winner !== null) this.onOnlineMatchDecided(this.match!.winner); // 결과 기록 전에 끊겼던 판
+          else this.startTurn();
         },
         onTurn: (rec) => { this.pending.push(rec); this.processNext(); },
         onOpponentOnline: () => {},
         onOver: (winner, forfeitBy) => this.finishOnline(winner, forfeitBy),
+        onGone: () => this.onRoomGone(),
         onError: () => this.showOnlineError(),
       });
       if (!this.sys.isActive()) { ob.leave(); return; } // 그사이 화면을 떠났으면
@@ -420,12 +423,25 @@ export class BattleScene extends Phaser.Scene {
     else fly();
   }
 
-  /** 기록으로 승부가 났다: 방장이 결과를 기록하고, 서버 결과를 최종으로 따른다 */
+  /** 기록으로 승부가 났다: 두 기기 모두 결과를 기록한다(처음 것만 남음). 화면은 서버 결과를 최종으로 따른다 */
   private onOnlineMatchDecided(winner: Winner): void {
     this.phase = 'over';
-    const me = (this.mode as Extract<BattleMode, { kind: 'online' }>).me;
-    if (me === 0) void this.online?.declareWinner(winner, null);
+    void this.online?.declareWinner(winner, null);
     this.time.delayedCall(SERVER_RESULT_WAIT_MS, () => this.finishOnline(winner, null));
+  }
+
+  /** 상대가 끝내고 방을 정리함 (내가 잠깐 끊겨 있던 사이) */
+  private onRoomGone(): void {
+    const m = this.match;
+    if (this.finished) return;
+    if (m && m.winner !== null) { this.finishOnline(m.winner, null); return; }
+    this.finished = true;
+    this.phase = 'over';
+    this.lockInputIfReady();
+    clearSession();
+    this.add.rectangle(WORLD_W / 2, WORLD_H / 2, WORLD_W, WORLD_H, 0x000000, 0.6);
+    this.add.text(WORLD_W / 2, WORLD_H / 2 - 40, '상대가 대전을 끝냈어요', textStyle(36)).setOrigin(0.5);
+    addButton(this, WORLD_W / 2, WORLD_H / 2 + 50, '메인으로', () => this.scene.start('Title'));
   }
 
   private finishOnline(winner: Winner, forfeitBy: PlayerIndex | null): void {
@@ -445,7 +461,10 @@ export class BattleScene extends Phaser.Scene {
   /** 상대 연결 끊김 안내와 기권 처리 */
   private checkOpponent(): void {
     const ob = this.online;
-    if (!ob || !this.match || this.finished) { this.banner?.setVisible(false); return; }
+    if (!ob || !this.match || this.finished || this.phase === 'over' || this.match.winner !== null) {
+      this.banner?.setVisible(false);
+      return;
+    }
     const ms = ob.opponentOfflineMs();
     if (ms === null) { this.banner.setVisible(false); return; }
     const left = Math.max(0, ONLINE.FORFEIT_SEC * 1000 - ms);
@@ -474,7 +493,7 @@ export class BattleScene extends Phaser.Scene {
     const bg = this.add.rectangle(WORLD_W / 2, WORLD_H / 2, WORLD_W, WORLD_H, 0x000000, 0.6).setInteractive();
     const label = this.add.text(WORLD_W / 2, WORLD_H / 2 - 50, online ? '나가면 기권패가 됩니다.\n나갈까요?' : '대전을 그만두고 메인으로 갈까요?',
       { ...textStyle(32), align: 'center' }).setOrigin(0.5);
-    const yes = addButton(this, WORLD_W / 2 - 100, WORLD_H / 2 + 50, '나가기', () => void this.exit(), 180);
+    const yes = addButton(this, WORLD_W / 2 - 100, WORLD_H / 2 + 50, '나가기', () => this.exit(), 180);
     const no = addButton(this, WORLD_W / 2 + 100, WORLD_H / 2 + 50, '계속하기', () => {
       this.dialog?.destroy();
       this.dialog = undefined;
@@ -483,11 +502,11 @@ export class BattleScene extends Phaser.Scene {
     this.dialog = this.add.container(0, 0, [bg, label, yes, no]);
   }
 
-  private async exit(): Promise<void> {
+  private exit(): void {
     if (this.mode.kind === 'online' && this.online && !this.finished) {
       const me = this.mode.me;
       this.finished = true; // 결과 화면 대신 메인으로
-      await this.online.declareWinner(me === 0 ? 1 : 0, me);
+      void this.online.declareWinner(me === 0 ? 1 : 0, me); // 인터넷이 끊겨 있어도 기다리지 않는다 (연결되면 전송됨)
       clearSession();
     }
     this.scene.start('Title');

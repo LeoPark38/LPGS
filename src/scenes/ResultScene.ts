@@ -8,6 +8,11 @@ import { WORLD_H, WORLD_W } from '../config/balance';
 
 /** 결과 화면: 다시하기(같은 모드, 새 맵 / 온라인은 로비) / 메인으로 */
 export class ResultScene extends Phaser.Scene {
+  /** 테스트 훅용 */
+  getResultState() {
+    return { winner: this.winner, forfeitBy: this.forfeitBy };
+  }
+
   private winner: Winner = null;
   private mode: BattleMode = { kind: 'local' };
   private forfeitBy: PlayerIndex | null = null;

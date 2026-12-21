@@ -105,12 +105,100 @@ test('reload resumes the same match', async ({ browser }) => {
 
 test('opponent disconnect leads to forfeit win', async ({ browser }) => {
   const [a, b] = await quickPair(browser, '?turnSec=5&forfeitSec=5');
+  const [ma, mb] = [(await state(a)).me, (await state(b)).me];
   await b.context().close();
   await a.waitForFunction(() => window.__BOOM__!.scene() === 'Result', null, { timeout: 40_000 });
+  expect(await a.evaluate(() => window.__BOOM__!.resultState())).toEqual({ winner: ma, forfeitBy: mb });
 });
 
 test('turn timeout passes the turn on both screens', async ({ browser }) => {
   const [a, b] = await quickPair(browser, '?turnSec=3');
   await Promise.all([atTurn(a, 2), atTurn(b, 2)]);
   expect((await state(a)).current).toBe((await state(b)).current);
+});
+
+// ---- 검토에서 나온 문제 재현 ----
+const ADMIN = { Authorization: 'Bearer owner' };
+const dbUrl = (path: string) => `http://127.0.0.1:9000/${path}.json?ns=demo-boomcrash-default-rtdb`;
+const roomIdOf = async (p: Page) => JSON.parse((await p.evaluate(() => localStorage.getItem('boomcrash.session')))!).roomId as string;
+
+async function hostInvite(p: Page): Promise<string> {
+  await click(p, MENU.friend);
+  await click(p, MENU.invite);
+  await p.waitForFunction(() => window.__BOOM__!.lobbyState()?.phase === 'choose', null, { timeout: 15_000 });
+  await click(p, MENU.createRoom);
+  await p.waitForFunction(() => window.__BOOM__!.lobbyState()?.phase === 'hosting', null, { timeout: 15_000 });
+  return (await p.evaluate(() => window.__BOOM__!.lobbyState()!.code))!;
+}
+
+test('a host who waited long does not win instantly against a slow joiner', async ({ browser }) => {
+  const host = await player(browser, '?forfeitSec=6');
+  const code = await hostInvite(host);
+  await host.waitForTimeout(8000); // 친구가 코드를 입력하는 동안 forfeitSec 보다 오래 기다림
+  const { roomId } = await (await fetch(dbUrl(`codes/${code}`), { headers: ADMIN })).json();
+  // 접속 표시를 아직 못 남긴 (느린 폰) 상대가 들어온다
+  await fetch(dbUrl(`rooms/${roomId}/meta/players/1`), { method: 'PUT', headers: ADMIN, body: JSON.stringify('slow-phone') });
+  await inBattle(host);
+  await host.waitForTimeout(3000);
+  expect(await host.evaluate(() => window.__BOOM__!.scene())).toBe('Battle'); // 바로 기권승 처리되면 안 됨
+  await host.waitForFunction(() => window.__BOOM__!.scene() === 'Result', null, { timeout: 20_000 }); // forfeitSec 뒤에는 기권승
+});
+
+test('resuming a decided match without a server result shows the real result', async ({ browser }) => {
+  const [a, b] = await quickPair(browser, '?forfeitSec=5');
+  const sa = await state(a);
+  const [aSeat, bSeat] = [sa.me!, (await state(b)).me!];
+  const roomId = await roomIdOf(a);
+  await b.context().close();
+  await a.reload();
+  await a.waitForFunction(() => window.__BOOM__?.scene() === 'Title');
+  // 마지막 한 방(b 승리)이 기록됐지만 결과(meta/result)는 기록되지 못한 상황을 만든다
+  const tanks = sa.tanks.map((t, i) => ({ id: i, x: t.x, y: t.y, hp: i === aSeat ? 0 : 100, fuel: t.fuel, ammo: t.ammo, alive: i !== aSeat, fellOut: false }));
+  const by = sa.current;
+  const rec = {
+    kind: 'shot', n: 1, by, pos: { x: sa.tanks[by].x, y: sa.tanks[by].y, fuel: sa.tanks[by].fuel },
+    input: { weapon: 'basic', angleDeg: 90, power: 10 },
+    result: { input: { weapon: 'basic', angleDeg: 90, power: 10 }, shooter: by, damage: [0, 0], tanksAfter: tanks, winner: bSeat },
+  };
+  await fetch(dbUrl(`rooms/${roomId}/turns/1`), { method: 'PUT', headers: ADMIN, body: JSON.stringify(rec) });
+  await a.waitForFunction(() => window.__BOOM__!.titleState()?.resumeShown === true, null, { timeout: 15_000 });
+  await click(a, MENU.resume);
+  await a.waitForFunction(() => window.__BOOM__!.scene() === 'Result', null, { timeout: 15_000 });
+  expect(await a.evaluate(() => window.__BOOM__!.resultState())).toEqual({ winner: bSeat, forfeitBy: null });
+});
+
+test('a player who was away when the room was cleaned up is not stuck', async ({ browser }) => {
+  const [a, b] = await quickPair(browser, '?cleanupSec=1');
+  await b.context().setOffline(true);
+  await click(a, { x: 410, y: 40 }); // 나가기
+  await click(a, { x: 540, y: 410 }); // 확인
+  await a.waitForFunction(() => window.__BOOM__!.scene() === 'Title', null, { timeout: 10_000 });
+  await b.waitForTimeout(4000); // 그사이 방이 지워진다
+  await b.context().setOffline(false);
+  // "상대가 대전을 끝냈어요" 안내가 뜨고, [메인으로]로 나갈 수 있어야 한다
+  await b.waitForFunction(() => window.__BOOM__!.scene() !== 'Battle' || window.__BOOM__!.state()?.ended === true, null, { timeout: 20_000 });
+  if ((await b.evaluate(() => window.__BOOM__!.scene())) === 'Battle') {
+    await click(b, { x: 640, y: 410 });
+    await b.waitForFunction(() => window.__BOOM__!.scene() === 'Title', null, { timeout: 5_000 });
+  }
+});
+
+test('the room-creating screen can be cancelled when the network drops', async ({ browser }) => {
+  const p = await player(browser);
+  await click(p, MENU.friend);
+  await click(p, MENU.invite);
+  await p.waitForFunction(() => window.__BOOM__!.lobbyState()?.phase === 'choose', null, { timeout: 15_000 });
+  await p.context().setOffline(true);
+  await click(p, MENU.createRoom);
+  await p.waitForTimeout(500);
+  await click(p, MENU.lobbyCancel);
+  await p.waitForFunction(() => window.__BOOM__!.scene() === 'Title', null, { timeout: 5_000 });
+});
+
+test('exit works while offline', async ({ browser }) => {
+  const [a] = await quickPair(browser);
+  await a.context().setOffline(true);
+  await click(a, { x: 410, y: 40 });
+  await click(a, { x: 540, y: 410 });
+  await a.waitForFunction(() => window.__BOOM__!.scene() === 'Title', null, { timeout: 5_000 });
 });

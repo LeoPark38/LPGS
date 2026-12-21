@@ -221,12 +221,13 @@ export function quickMatch(o: Online): { result: Promise<{ roomId: string; me: P
 }
 
 export function watchRoom(o: Online, roomId: string, h: {
-  onRoom(r: RoomDoc): void;
+  /** 방이 지워졌으면 null */
+  onRoom(r: RoomDoc | null): void;
   onTurn(rec: TurnRecord): void;
   onPresence(p: { 0: boolean; 1: boolean }): void;
 }): () => void {
   const subs: Unsubscribe[] = [
-    onValue(metaRef(o, roomId), (s) => { if (s.exists()) h.onRoom(toRoomDoc(s.val())); }),
+    onValue(metaRef(o, roomId), (s) => h.onRoom(s.exists() ? toRoomDoc(s.val()) : null)),
     onChildAdded(ref(o.db, `rooms/${roomId}/turns`), (s) => h.onTurn(s.val() as TurnRecord)),
     onValue(ref(o.db, `rooms/${roomId}/presence`), (s) => {
       const v = s.val() ?? {};
@@ -251,7 +252,8 @@ export function startPresence(o: Online, roomId: string, me: PlayerIndex): () =>
   const stop = onValue(ref(o.db, '.info/connected'), (s) => {
     if (s.val() !== true) return;
     void onDisconnect(pref).set({ online: false, lastSeen: serverTimestamp() })
-      .then(() => set(pref, { online: true, lastSeen: serverTimestamp() }));
+      .then(() => set(pref, { online: true, lastSeen: serverTimestamp() }))
+      .catch(() => { /* 방이 이미 지워짐 등: 무시 */ });
   });
   return () => {
     stop();

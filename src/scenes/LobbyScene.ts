@@ -43,7 +43,7 @@ export class LobbyScene extends Phaser.Scene {
       .fillRect(0, 0, WORLD_W, WORLD_H);
     this.add.text(WORLD_W / 2, 110, this.kind === 'quick' ? 'vs 온라인' : 'vs 친구 (초대코드)', style(56)).setOrigin(0.5);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { void this.cleanup?.(); });
-    this.show('connecting', [this.label('연결 중...')]);
+    this.show('connecting', [this.label('연결 중...'), this.button(MENU.lobbyCancel, '취소', () => this.backToTitle())]);
     void this.connect();
   }
 
@@ -55,7 +55,7 @@ export class LobbyScene extends Phaser.Scene {
       if (this.kind === 'quick') this.startQuick(o, rooms);
       else this.showChoose(o, rooms);
     } catch {
-      this.showError();
+      if (!this.leaving) this.showError();
     }
   }
 
@@ -86,18 +86,19 @@ export class LobbyScene extends Phaser.Scene {
   }
 
   private async host(o: Online, rooms: Rooms): Promise<void> {
-    this.show('connecting', [this.label('방 만드는 중...')]);
+    this.show('connecting', [this.label('방 만드는 중...'), this.button(MENU.lobbyCancel, '취소', () => this.backToTitle())]);
     let created: { roomId: string; code: string | null };
     try {
       created = await rooms.createRoom(o, true);
     } catch {
-      this.showError();
+      if (!this.leaving) this.showError();
       return;
     }
     const { roomId, code } = created;
+    if (this.leaving) { void rooms.removeRoom(o, roomId, code).catch(() => {}); return; } // 만드는 사이 취소함
     this.code = code;
     const stopWatch = rooms.watchRoom(o, roomId, {
-      onRoom: (r) => { if (r.players[1]) { stopWatch(); this.cleanup = null; this.goBattle(roomId, 0); } },
+      onRoom: (r) => { if (r?.players[1]) { stopWatch(); this.cleanup = null; this.goBattle(roomId, 0); } },
       onTurn: () => {}, onPresence: () => {},
     });
     this.cleanup = async () => { stopWatch(); await rooms.removeRoom(o, roomId, code).catch(() => {}); };

@@ -4,6 +4,7 @@ import { connectOnline, type Online } from './firebase';
 import * as rooms from './rooms';
 import type { RoomDoc, TurnRecord } from './protocol';
 import type { PlayerIndex, Winner } from '../logic/types';
+import { ONLINE } from '../config/balance';
 
 export interface OnlineHandlers {
   /** 처음 한 번: 방 정보와 지금까지의 기록 (재접속이면 여러 개) */
@@ -13,10 +14,11 @@ export interface OnlineHandlers {
   onOpponentOnline(online: boolean): void;
   /** 서버에 결과가 기록됨 (최종) */
   onOver(winner: Winner, forfeitBy: PlayerIndex | null): void;
+  /** 방이 지워짐 (상대가 끝내고 정리함) */
+  onGone(): void;
   onError(msg: string): void;
 }
 
-const ROOM_CLEANUP_DELAY_MS = 5000;
 
 export class OnlineBattle {
   private stopWatch: (() => void) | null = null;
@@ -28,6 +30,8 @@ export class OnlineBattle {
   /** 상대가 끊긴 시각(서버 시계 ms). 온라인이면 null */
   private offlineSince: number | null = null;
   private serverOffset = 0;
+  /** 내가 이 대전 화면에 들어온 시각(서버 시계) */
+  private startedAt = 0;
   private room: RoomDoc | null = null;
 
   private constructor(private readonly o: Online, readonly roomId: string, readonly me: PlayerIndex) {}
@@ -36,6 +40,7 @@ export class OnlineBattle {
     const o = await connectOnline();
     const ob = new OnlineBattle(o, roomId, me);
     ob.serverOffset = (await rooms.serverNow(o)) - Date.now();
+    ob.startedAt = ob.serverNow();
 
     const [room, turnsSnap] = await Promise.all([rooms.readRoom(o, roomId), get(ref(o.db, `rooms/${roomId}/turns`))]);
     if (!room) throw new Error('room not found');
@@ -48,6 +53,7 @@ export class OnlineBattle {
     ob.stopPresence = rooms.startPresence(o, roomId, me);
     ob.stopWatch = rooms.watchRoom(o, roomId, {
       onRoom: (r) => {
+        if (r === null) { if (ready && !ob.overSent) { ob.overSent = true; h.onGone(); } return; }
         ob.room = r;
         if (!ready) return;
         if (r.winner !== null && !ob.overSent) { ob.overSent = true; h.onOver(r.winner, r.forfeitBy); }
@@ -77,11 +83,14 @@ export class OnlineBattle {
     return ob;
   }
 
-  /** 상대가 끊긴 시각: 마지막 접속 기록, 한 번도 접속하지 않았으면 방이 만들어진 시각 */
+  /**
+   * 상대가 끊긴 시각: 마지막 접속 기록. 한 번도 접속하지 않았으면 내가 대전에 들어온 시각
+   * (방을 만든 시각으로 세면, 오래 기다린 방에 느린 폰이 들어오자마자 기권패가 된다)
+   */
   private async markOffline(): Promise<void> {
     const seen = await rooms.lastSeen(this.o, this.roomId, this.me === 0 ? 1 : 0).catch(() => null);
     if (this.opponentOnline) return;
-    this.offlineSince = seen ?? this.room?.createdAt ?? this.serverNow();
+    this.offlineSince = seen ?? this.startedAt;
   }
 
   serverNow(): number {
@@ -112,7 +121,7 @@ export class OnlineBattle {
     if (this.me !== 0) return;
     const { o, roomId } = this;
     const code = this.room?.code ?? null;
-    setTimeout(() => { void rooms.removeRoom(o, roomId, code).catch(() => {}); }, ROOM_CLEANUP_DELAY_MS);
+    setTimeout(() => { void rooms.removeRoom(o, roomId, code).catch(() => {}); }, ONLINE.ROOM_CLEANUP_SEC * 1000);
   }
 
   leave(): void {
