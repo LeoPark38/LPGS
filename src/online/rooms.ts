@@ -10,7 +10,8 @@ import { makeCode, makeSetup, type RoomDoc, type TurnRecord } from './protocol';
 import { ONLINE } from '../config/balance';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const LOBBY_REFRESH_MS = 20_000;
+
+interface LobbyEntry { uid: string; roomId: string; at: number }
 
 // DB 구조: rooms/{id}/meta(RoomDoc), rooms/{id}/turns/{n}, rooms/{id}/presence/{0|1}, codes/{code}, lobby/waiting
 const metaRef = (o: Online, id: string) => ref(o.db, `rooms/${id}/meta`);
@@ -20,12 +21,25 @@ function randomRng(): Rng {
   return new Rng(Math.floor(Math.random() * 2 ** 32));
 }
 
-/** Firebase는 null을 저장하지 않으므로 읽을 때 채운다 */
-function toRoomDoc(v: Partial<RoomDoc> & { players?: Partial<RoomDoc['players']> }): RoomDoc {
+/** 서버 시계 기준 현재 시각(ms). 기기마다 시계가 달라도 같은 기준으로 비교하기 위해 쓴다. */
+export function serverNow(o: Online): Promise<number> {
+  // .info 경로는 get()을 지원하지 않아 한 번만 구독해서 읽는다
+  return new Promise((resolve) => {
+    onValue(ref(o.db, '.info/serverTimeOffset'), (snap) => resolve(Date.now() + (snap.val() ?? 0)), { onlyOnce: true });
+  });
+}
+
+type MetaValue = Omit<Partial<RoomDoc>, 'players'> & {
+  players?: Partial<RoomDoc['players']>;
+  result?: { winner: Winner; forfeitBy?: PlayerIndex };
+};
+
+/** Firebase는 null을 저장하지 않으므로 읽을 때 채운다. 결과(result)가 있으면 그것이 최종이다. */
+function toRoomDoc(v: MetaValue): RoomDoc {
   return {
-    status: v.status ?? 'waiting', createdAt: v.createdAt ?? 0, code: v.code ?? null, setup: v.setup!,
+    status: v.result ? 'over' : v.status ?? 'waiting', createdAt: v.createdAt ?? 0, code: v.code ?? null, setup: v.setup!,
     players: { 0: v.players?.[0] ?? '', 1: v.players?.[1] ?? null },
-    winner: v.winner ?? null, forfeitBy: v.forfeitBy ?? null,
+    winner: v.result?.winner ?? null, forfeitBy: v.result?.forfeitBy ?? null,
   };
 }
 
@@ -41,10 +55,11 @@ export async function createRoom(o: Online, withCode: boolean): Promise<{ roomId
 /** 비어 있거나 24시간 지난 코드를 이 방에 묶는다 */
 async function claimCode(o: Online, roomId: string): Promise<string> {
   const rng = randomRng();
+  const now = await serverNow(o); // 보안 규칙은 서버 시계로 24시간을 판단한다
   for (let i = 0; i < 5; i++) {
     const code = makeCode(rng);
     const tx = await runTransaction(ref(o.db, `codes/${code}`), (cur: { createdAt: number } | null) => {
-      if (cur === null || cur.createdAt < Date.now() - DAY_MS) return { roomId, createdAt: Date.now() };
+      if (cur === null || cur.createdAt < now - DAY_MS) return { roomId, createdAt: now };
       return undefined; // 사용 중: 중단
     });
     if (tx.committed) return code;
@@ -81,78 +96,119 @@ async function join(o: Online, roomId: string): Promise<{ roomId: string } | { e
   return { roomId };
 }
 
+/** lobby/waiting 이 내 것이면 지운다 (캐시가 비어 있어도 서버까지 확인) */
+function clearOwnLobby(o: Online) {
+  return runTransaction(lobbyRef(o), (cur: LobbyEntry | null) =>
+    (cur === null || cur.uid === o.uid ? null : undefined), { applyLocally: false });
+}
+
+/** 내가 가져갔던 남의 대기 자리를 (비어 있으면) 되돌려 놓는다 */
+function restoreLobby(o: Online, entry: LobbyEntry) {
+  return runTransaction(lobbyRef(o), (cur: LobbyEntry | null) =>
+    (cur === null ? entry : undefined), { applyLocally: false });
+}
+
+async function removeIfUnjoined(o: Online, roomId: string) {
+  if (!(await get(ref(o.db, `rooms/${roomId}/meta/players/1`))).exists()) await remove(ref(o.db, `rooms/${roomId}`));
+}
+
 /**
  * 빠른 매칭: lobby/waiting 한 자리를 트랜잭션으로 주고받는다.
  * 비어 있거나 오래됐거나 내 것 → 내가 방장으로 대기. 남의 것 → 자리를 비우고 그 방에 참가.
+ * 방장은 주기적으로 자리를 갱신하고, 자리를 빼앗겼으면 처음부터 다시 줄을 선다.
+ * 취소는 어느 단계에서 눌러도 대기 자리·빈 방을 정리하고, 가져간 남의 자리는 되돌려 놓는다.
  */
 export function quickMatch(o: Online): { result: Promise<{ roomId: string; me: PlayerIndex }>; cancel(): Promise<void> } {
   let cancelled = false;
-  let currentRoom: string | null = null; // 내가 만든(대기 중인) 방
+  let currentRoom: string | null = null;
   let stopHosting: (() => void) | null = null;
   let rejectResult: (e: Error) => void = () => {};
 
+  /** 방장으로 기다린다: 상대가 들어오면 'matched', 자리를 빼앗기면 'lost', 취소되면 'cancelled' */
+  const waitAsHost = (myRoom: string) => new Promise<'matched' | 'lost' | 'cancelled'>((done) => {
+    let finished = false;
+    const finish = (r: 'matched' | 'lost' | 'cancelled') => {
+      if (finished) return;
+      finished = true;
+      clearInterval(timer);
+      stopWatch();
+      stopHosting = null;
+      void onDisconnect(lobbyRef(o)).cancel();
+      done(r);
+    };
+    const stopWatch = onValue(ref(o.db, `rooms/${myRoom}/meta/players/1`), (snap) => { if (snap.exists()) finish('matched'); });
+    const timer = setInterval(() => {
+      void (async () => {
+        const now = await serverNow(o);
+        let lost = false;
+        await runTransaction(lobbyRef(o), (cur: LobbyEntry | null) => {
+          if (cur === null || cur.uid === o.uid) { lost = false; return { uid: o.uid, roomId: myRoom, at: now }; }
+          lost = true;
+          return undefined;
+        }, { applyLocally: false });
+        if (lost && !finished) finish('lost');
+      })().catch(() => {});
+    }, ONLINE.LOBBY_REFRESH_SEC * 1000);
+    stopHosting = () => finish('cancelled');
+  });
+
+  const run = async (): Promise<{ roomId: string; me: PlayerIndex } | null> => {
+    while (!cancelled) {
+      const now = await serverNow(o);
+      const { roomId: myRoom } = await createRoom(o, false);
+      currentRoom = myRoom;
+      if (cancelled) { await remove(ref(o.db, `rooms/${myRoom}`)); return null; }
+
+      let target: LobbyEntry | null = null;
+      const tx = await runTransaction(lobbyRef(o), (cur: LobbyEntry | null) => {
+        if (cur && cur.uid !== o.uid && cur.at > now - ONLINE.LOBBY_STALE_SEC * 1000) { target = cur; return null; }
+        target = null;
+        return { uid: o.uid, roomId: myRoom, at: now };
+      }, { applyLocally: false });
+      const taken = target as LobbyEntry | null;
+
+      if (cancelled) { // cancel()이 이 트랜잭션보다 먼저 끝났을 수 있으므로 여기서도 되돌린다
+        if (tx.committed && taken) await restoreLobby(o, taken);
+        else if (tx.committed) await clearOwnLobby(o);
+        await remove(ref(o.db, `rooms/${myRoom}`));
+        return null;
+      }
+      if (!tx.committed) { await remove(ref(o.db, `rooms/${myRoom}`)); currentRoom = null; continue; }
+
+      if (taken) {
+        await remove(ref(o.db, `rooms/${myRoom}`));
+        currentRoom = null;
+        if (cancelled) { await restoreLobby(o, taken); return null; }
+        const joined = await join(o, taken.roomId);
+        if ('roomId' in joined) return { roomId: joined.roomId, me: 1 };
+        continue; // 그새 다른 사람이 들어갔으면 처음부터
+      }
+
+      await onDisconnect(lobbyRef(o)).remove();
+      if (cancelled) { await clearOwnLobby(o); await removeIfUnjoined(o, myRoom); return null; }
+      const outcome = await waitAsHost(myRoom);
+      if (outcome === 'matched') return { roomId: myRoom, me: 0 };
+      if (outcome === 'cancelled') return null;
+      await removeIfUnjoined(o, myRoom); // 자리를 빼앗김: 다시 줄을 선다
+      currentRoom = null;
+    }
+    return null;
+  };
+
   const result = new Promise<{ roomId: string; me: PlayerIndex }>((resolve, reject) => {
     rejectResult = reject;
-    void (async () => {
-      while (!cancelled) {
-        const { roomId: myRoom } = await createRoom(o, false);
-        currentRoom = myRoom;
-        let target: string | null = null;
-        const tx = await runTransaction(lobbyRef(o), (cur: { uid: string; roomId: string; at: number } | null) => {
-          if (cur && cur.uid !== o.uid && cur.at > Date.now() - ONLINE.LOBBY_STALE_SEC * 1000) {
-            target = cur.roomId;
-            return null; // 남의 대기 자리를 가져간다
-          }
-          target = null;
-          return { uid: o.uid, roomId: myRoom, at: Date.now() };
-        });
-        if (cancelled) return; // 정리는 cancel()이 한다
-
-        if (tx.committed && target) {
-          await remove(ref(o.db, `rooms/${myRoom}`));
-          currentRoom = null;
-          const joined = await join(o, target);
-          if ('roomId' in joined) { resolve({ roomId: joined.roomId, me: 1 }); return; }
-          continue; // 그새 다른 사람이 들어갔으면 처음부터
-        }
-        if (!tx.committed) { await remove(ref(o.db, `rooms/${myRoom}`)); currentRoom = null; continue; }
-
-        // 방장으로 대기
-        await onDisconnect(lobbyRef(o)).remove();
-        if (cancelled) return;
-        const refresh = setInterval(() => {
-          void runTransaction(lobbyRef(o), (cur: { uid: string } | null) =>
-            (cur && cur.uid === o.uid ? { ...cur, at: Date.now() } : undefined));
-        }, LOBBY_REFRESH_MS);
-        const stopWatch = onValue(ref(o.db, `rooms/${myRoom}/meta/players/1`), (s) => {
-          if (!s.exists()) return;
-          cleanup();
-          resolve({ roomId: myRoom, me: 0 });
-        });
-        const cleanup = () => {
-          clearInterval(refresh);
-          stopWatch();
-          void onDisconnect(lobbyRef(o)).cancel();
-          stopHosting = null;
-          currentRoom = null;
-        };
-        stopHosting = cleanup;
-        return;
-      }
-    })().catch(reject);
+    run().then((r) => { if (r) resolve(r); }, reject);
   });
 
   return {
     result,
     async cancel() {
-      // 어느 단계에서 눌러도 정리되게: 대기 자리(내 것이면)와 내가 만든 빈 방을 지운다
       cancelled = true;
       const room = currentRoom;
       stopHosting?.();
       void onDisconnect(lobbyRef(o)).cancel();
-      // 트랜잭션은 처음에 로컬 캐시(비어 있을 수 있음)로 실행되므로 null이면 '지우기'로 답해 서버 값을 확인하게 한다
-      await runTransaction(lobbyRef(o), (cur: { uid: string } | null) => (cur === null || cur.uid === o.uid ? null : undefined));
-      if (room && !(await get(ref(o.db, `rooms/${room}/meta/players/1`))).exists()) await remove(ref(o.db, `rooms/${room}`));
+      await clearOwnLobby(o);
+      if (room) await removeIfUnjoined(o, room);
       rejectResult(new Error('cancelled'));
     },
   };
@@ -176,8 +232,10 @@ export function watchRoom(o: Online, roomId: string, h: {
 
 /** turns/{n}에 한 번만 쓴다. 이미 있으면 false. */
 export async function submitTurn(o: Online, roomId: string, rec: TurnRecord): Promise<boolean> {
+  // applyLocally: false — 서버가 받아들이기 전에는 내 리스너에 내 기록이 보이지 않게 한다.
+  // (기본값이면 거절될 기록이 잠깐 onChildAdded 로 들어와 두 기기 상태가 갈라진다)
   const tx = await runTransaction(ref(o.db, `rooms/${roomId}/turns/${rec.n}`), (cur: unknown) =>
-    (cur === null ? rec : undefined));
+    (cur === null ? rec : undefined), { applyLocally: false });
   return tx.committed;
 }
 
@@ -196,8 +254,13 @@ export function startPresence(o: Online, roomId: string, me: PlayerIndex): () =>
   };
 }
 
-export async function declareWinner(o: Online, roomId: string, winner: Winner, forfeitBy: PlayerIndex | null): Promise<void> {
-  await update(metaRef(o, roomId), { status: 'over', winner, forfeitBy });
+/** 결과는 처음 기록한 것 하나만 남는다(이후는 false). 화면은 서버의 결과를 최종으로 따른다. */
+export async function declareWinner(o: Online, roomId: string, winner: Winner, forfeitBy: PlayerIndex | null): Promise<boolean> {
+  const value = forfeitBy === null ? { winner } : { winner, forfeitBy };
+  const tx = await runTransaction(ref(o.db, `rooms/${roomId}/meta/result`), (cur: unknown) =>
+    (cur === null ? value : undefined), { applyLocally: false });
+  if (tx.committed) await update(metaRef(o, roomId), { status: 'over' }).catch(() => {});
+  return tx.committed;
 }
 
 export async function lastSeen(o: Online, roomId: string, who: PlayerIndex): Promise<number | null> {

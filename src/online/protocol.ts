@@ -74,6 +74,7 @@ export function applyRecord(m: Match, r: TurnRecord): void {
 /** 처음부터 기록을 순서대로 적용한 Match (재접속 복원용) */
 export function replay(setup: MatchSetup, records: TurnRecord[]): Match {
   const m = new Match(setup);
-  for (const r of [...records].sort((a, b) => a.n - b.n)) applyRecord(m, r);
+  // Firebase에서 배열로 읽으면 0번 칸이 비어 있으므로 빈 칸은 건너뛴다
+  for (const r of records.filter(Boolean).sort((a, b) => a.n - b.n)) applyRecord(m, r);
   return m;
 }

@@ -104,3 +104,9 @@ test('skip record keeps moved position', () => {
   expect(other.tanks[0].fuel).toBe(live.tanks[0].fuel);
   expect(other.current).toBe(1);
 });
+
+test('replay ignores holes from a Firebase array read', () => {
+  const { live, records } = playLive();
+  const sparse = [undefined, ...records] as unknown as TurnRecord[]; // get(turns).val() 은 0번이 빈 배열
+  expect(snapshot(replay(SETUP, sparse))).toEqual(snapshot(live));
+});

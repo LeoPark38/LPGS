@@ -164,7 +164,8 @@ tests/e2e/online.spec.ts    에뮬레이터 + 브라우저 2개
   }): () => void;                                   // 구독 해제 함수 반환
   export function submitTurn(o: Online, roomId: string, rec: TurnRecord): Promise<boolean>; // 같은 n이 이미 있으면 false
   export function startPresence(o: Online, roomId: string, me: PlayerIndex): () => void;   // online true, onDisconnect → { online:false, lastSeen: serverTimestamp }
-  export function declareWinner(o: Online, roomId: string, winner: Winner, forfeitBy: PlayerIndex | null): Promise<void>; // status 'over'
+  export function declareWinner(o: Online, roomId: string, winner: Winner, forfeitBy: PlayerIndex | null): Promise<boolean>; // 처음 것만 남음(meta/result), status 'over'
+  export function serverNow(o: Online): Promise<number>; // 서버 시계 기준 ms
   export function removeRoom(o: Online, roomId: string, code: string | null): Promise<void>; // 방장만 (규칙: players/0 == auth.uid)
   export function lastSeen(o: Online, roomId: string, who: PlayerIndex): Promise<number | null>;
   ```
@@ -228,7 +229,7 @@ tests/e2e/online.spec.ts    에뮬레이터 + 브라우저 2개
     - 공유 문구: `BoomCrash 같이 하자! 초대코드: ${code}`
   - `BattleMode`에 `{ kind: 'online'; roomId: string; me: PlayerIndex }` 추가 (Battle 처리는 Task 5)
   - `session.ts`: `saveSession({ roomId, me })`, `loadSession(): { roomId; me } | null`, `clearSession()` — key `boomcrash.session`, localStorage 실패 시 무시
-  - Title: [vs 온라인] → Lobby quick. [vs 친구] → [초대코드로] → Lobby invite. `loadSession()`이 있고 그 방 status가 'playing'이면 메뉴 위에 [대전 이어하기] 버튼(`MENU.resume {x:640,y:250}`) 표시 → Battle online. 아니면 clearSession.
+  - Title: [vs 온라인] → Lobby quick. [vs 친구] → [초대코드로] → Lobby invite. `loadSession()`이 있고 그 방 status가 'playing'이거나 `players[1]`이 차 있고 결과가 없으면 메뉴 위에 [대전 이어하기] 버튼(`MENU.resume {x:640,y:250}`) 표시 → Battle online. 아니면 clearSession.
   - layout 추가: `MENU.lobbyCancel {x:640,y:560}`, `MENU.createRoom {x:540,y:400}`, `MENU.enterCode {x:740,y:400}`, `MENU.share {x:640,y:470}`, `MENU.join {x:640,y:470}`, `MENU.resume {x:640,y:250}`
   - testHooks: `lobbyState(): { phase: string; code: string | null } | null`
 - [ ] **Step 1: 구현**
@@ -267,6 +268,9 @@ tests/e2e/online.spec.ts    에뮬레이터 + 브라우저 2개
   - `onTurn`: 기록을 대기열에 넣고 하나씩 처리. 상대 기록이면 먼저 상대 탱크를 `pos`로 이동 애니메이션(0.4초), shot이면 로컬 `simulateShot`으로 경로를 다시 계산해 비행 애니메이션, 착탄 시 `applyRecord`. skip이면 `applyRecord`. 처리할 기록이 2개 이상 쌓여 있으면(재접속·백그라운드 복귀) 애니메이션 없이 바로 적용.
   - 타이머: 온라인은 `visibilitychange`로 멈추지 않는다. 내 차례 0초 → `skipRecord` submit. 상대 차례 0초 + `TURN_GRACE_SEC` → 내가 `skipRecord`(상대 위치 그대로) submit.
   - 상대 연결 끊김: HUD 위에 "상대 연결 끊김 — 1:45 후 기권 처리" 표시(1초마다 갱신). `opponentOfflineSince`가 `FORFEIT_SEC` 이상이면 `declareWinner(me, opponent)`.
+    - (A묶음 검토 반영) 시간 비교는 모두 `serverNow(o)`(서버 시계) 기준. 상대가 **한 번도 접속 표시를 남기지 않았으면**(`lastSeen` 없음) 방의 `createdAt`부터 끊긴 것으로 센다.
+    - 첫 접속 상태 이벤트는 둘 다 false로 올 수 있으므로, 상대가 한 번 online이 된 뒤에만 "끊김" 안내를 띄운다(단, 위 기권 계산은 그대로).
+  - (A묶음 검토 반영) 결과는 `declareWinner`가 처음 기록한 것 하나만 남는다(`meta/result`). Result 화면은 **서버의 결과(`onRoom`의 winner)**를 최종으로 따르고, 로컬에서 먼저 승부가 났으면 서버 결과가 올 때까지 잠깐 기다린다(최대 3초, 그 뒤 로컬 결과로 진행).
   - 승부 결정: `applyRecord` 후 `match.winner`가 생기면 **방장(me 0)**이 `declareWinner` 기록(둘 다 써도 같은 값이라 무해). Result 이동은 `onOver` 또는 로컬 winner 중 먼저 오는 것.
   - [나가기] 버튼(왼쪽 위 작은 버튼, 모든 모드 공통): 로컬 모드는 확인 후 Title. 온라인은 "나가면 기권패가 됩니다" 확인 후 `declareWinner(opponent, me)` → Title.
   - 씬 종료 시 `leave()`, 결과 화면 진입 시 `clearSession`.

@@ -54,3 +54,9 @@ test('only the host can delete the room', async () => {
   await assertFails(set(ref(db('bob'), `rooms/${ROOM}`), null));
   await assertSucceeds(set(ref(db('alice'), `rooms/${ROOM}`), null));
 });
+
+test('a result is write-once and freezes the turns', async () => {
+  await assertSucceeds(set(ref(db('bob'), `rooms/${ROOM}/meta/result`), { winner: 1 }));
+  await assertFails(set(ref(db('alice'), `rooms/${ROOM}/meta/result`), { winner: 0 }));
+  await assertFails(set(ref(db('alice'), `rooms/${ROOM}/turns/2`), { kind: 'skip', n: 2, by: 0 }));
+});

@@ -1,4 +1,4 @@
-import { get, goOffline, ref } from 'firebase/database';
+import { get, goOffline, goOnline, ref } from 'firebase/database';
 import {
   createRoom, joinByCode, quickMatch, startPresence, submitTurn, watchRoom,
 } from '../../src/online/rooms';
@@ -105,4 +105,83 @@ test('presence goes offline when a user disconnects', async () => {
   await sleep(1500);
   stop();
   expect(states.at(-1)).toEqual({ 0: true, 1: false });
+});
+
+// ---- 검토에서 나온 문제 재현 ----
+import { set as dbSet } from 'firebase/database';
+import { declareWinner } from '../../src/online/rooms';
+import { ONLINE } from '../../src/config/balance';
+
+test('the losing turn writer never sees its own record', async () => {
+  const a = await makeUser('a'), b = await makeUser('b');
+  const { roomId, code } = await createRoom(a, true);
+  await joinByCode(b, code!);
+  const seenByA: number[] = [];
+  const stop = watchRoom(a, roomId, { onRoom: () => {}, onTurn: (t) => seenByA.push(t.pos.x), onPresence: () => {} });
+  await sleep(300);
+  // 상대(B) 기록이 서버에는 있지만 A에게는 아직 안 온 상태(A가 잠깐 끊김)에서 A가 쓴다
+  goOffline(a.db);
+  const bOk = await submitTurn(b, roomId, { ...skip(1, 0), pos: { x: 2, y: 1, fuel: 0 } });
+  const aWrite = submitTurn(a, roomId, { ...skip(1, 0), pos: { x: 1, y: 1, fuel: 0 } });
+  await sleep(300);
+  goOnline(a.db);
+  const aOk = await aWrite;
+  await sleep(500);
+  stop();
+  const stored = (await get(ref(a.db, `rooms/${roomId}/turns/1/pos/x`))).val();
+  expect(bOk !== aOk).toBe(true);
+  expect(seenByA).toEqual([stored]); // A는 서버에 남은 기록 하나만 본다
+});
+
+test('cancel right after starting leaves no lobby entry and no room', async () => {
+  const a = await makeUser('a');
+  const q = quickMatch(a);
+  q.result.catch(() => {});
+  await q.cancel();
+  await sleep(1500);
+  expect((await get(ref(a.db, 'lobby/waiting'))).exists()).toBe(false);
+  const admin = await fetch(`http://127.0.0.1:9000/rooms.json?ns=demo-boomcrash-default-rtdb`, { headers: { Authorization: 'Bearer owner' } });
+  expect(await admin.json()).toBeNull();
+});
+
+test('a cancelled matcher does not steal a waiting host', async () => {
+  const h = await makeUser('h'), x = await makeUser('x');
+  const qh = quickMatch(h);
+  qh.result.catch(() => {});
+  await sleep(800);
+  const qx = quickMatch(x);
+  qx.result.catch(() => {});
+  await qx.cancel();
+  await sleep(1500);
+  const waiting = (await get(ref(h.db, 'lobby/waiting'))).val();
+  const matched = await Promise.race([qh.result.then(() => true, () => false), sleep(10).then(() => false)]);
+  expect(waiting?.uid === h.uid || matched).toBe(true);
+  await qh.cancel();
+});
+
+test('a host whose lobby slot was taken re-queues and gets matched', async () => {
+  const saved = ONLINE.LOBBY_REFRESH_SEC;
+  ONLINE.LOBBY_REFRESH_SEC = 1;
+  try {
+    const a = await makeUser('a'), c = await makeUser('c');
+    const qa = quickMatch(a);
+    await sleep(800);
+    const { roomId } = await createRoom(c, false);
+    await dbSet(ref(c.db, 'lobby/waiting'), { uid: c.uid, roomId, at: Date.now() + 10_000 }); // A의 자리를 덮어씀
+    const r = await Promise.race([qa.result, sleep(6000).then(() => null)]);
+    expect(r).toEqual({ roomId, me: 1 });
+  } finally {
+    ONLINE.LOBBY_REFRESH_SEC = saved;
+  }
+});
+
+test('the first declared result is final', async () => {
+  const a = await makeUser('a'), b = await makeUser('b');
+  const { roomId, code } = await createRoom(a, true);
+  await joinByCode(b, code!);
+  expect(await declareWinner(b, roomId, 1, 0)).toBe(true);
+  expect(await declareWinner(a, roomId, 0, null)).toBe(false);
+  const raw = (await get(ref(a.db, `rooms/${roomId}/meta`))).val();
+  expect(raw.result).toEqual({ winner: 1, forfeitBy: 0 });
+  expect(raw.status).toBe('over');
 });

@@ -45,4 +45,5 @@ export const ONLINE = {
   CODE_LENGTH: 5,
   CODE_ALPHABET: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', // 0/O, 1/I/L 제외
   LOBBY_STALE_SEC: 60,    // 빠른 대전 대기 자리가 이보다 오래되면 무시하고 새로 차지
+  LOBBY_REFRESH_SEC: 20,  // 대기 중인 방장이 자기 자리를 갱신하는 간격 (빼앗겼으면 다시 줄을 선다)
 };

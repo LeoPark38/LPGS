@@ -12,19 +12,16 @@
             }
           },
           "status": {
-            ".write": "auth != null && (data.parent().child('players/0').val() === auth.uid || data.parent().child('players/1').val() === auth.uid)",
+            ".write": "auth != null && data.val() !== 'over' && (data.parent().child('players/0').val() === auth.uid || data.parent().child('players/1').val() === auth.uid)",
             ".validate": "newData.val() === 'waiting' || newData.val() === 'playing' || newData.val() === 'over'"
           },
-          "winner": {
-            ".write": "auth != null && (data.parent().child('players/0').val() === auth.uid || data.parent().child('players/1').val() === auth.uid)"
-          },
-          "forfeitBy": {
-            ".write": "auth != null && (data.parent().child('players/0').val() === auth.uid || data.parent().child('players/1').val() === auth.uid)"
+          "result": {
+            ".write": "auth != null && !data.exists() && (data.parent().child('players/0').val() === auth.uid || data.parent().child('players/1').val() === auth.uid)"
           }
         },
         "turns": {
           "$n": {
-            ".write": "auth != null && !data.exists() && (data.parent().parent().child('meta/players/0').val() === auth.uid || data.parent().parent().child('meta/players/1').val() === auth.uid)"
+            ".write": "auth != null && !data.exists() && !data.parent().parent().child('meta/result').exists() && (data.parent().parent().child('meta/players/0').val() === auth.uid || data.parent().parent().child('meta/players/1').val() === auth.uid)"
           }
         },
         "presence": {
