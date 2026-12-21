@@ -37,20 +37,41 @@ export function chooseAction(match: Match, difficulty: Difficulty, rng: Rng): Ai
   return { moveDir, moveSeconds, shot: { weapon, angleDeg, power } };
 }
 
-/** 상대 방향의 각도·힘을 훑어서 착탄이 상대에 가장 가까운 조합 */
+/**
+ * 상대 방향의 각도·힘 중 착탄이 상대에 가장 가까운 조합.
+ * 계산을 줄이려고 먼저 성기게(10°, 힘 5) 훑은 뒤, 가장 좋은 곳 주변만 촘촘히(1°, 힘 1) 다시 본다.
+ */
 function bestAim(match: Match, tanks: TankState[], meIdx: number, enemyIdx: number): Aim {
   const me = tanks[meIdx], enemy = tanks[enemyIdx];
   const [a0, a1] = enemy.x > me.x ? [15, 85] : [95, 165];
-  let best: Aim = { angleDeg: (a0 + a1) / 2, power: 60, miss: Infinity };
-  for (let angleDeg = a0; angleDeg <= a1; angleDeg += 5) {
-    for (let power = 20; power <= 100; power += 2) {
-      const tr = simulateShot(match.terrain, tanks, me, { weapon: 'basic', angleDeg, power }, match.wind);
-      const miss = tr.hitTank === enemy.id ? 0
-        : tr.impact ? Math.hypot(tr.impact.x - enemy.x, tr.impact.y - enemy.y) : Infinity;
-      if (miss < best.miss) best = { angleDeg, power, miss };
+  const missOf = (angleDeg: number, power: number): number => {
+    const tr = simulateShot(match.terrain, tanks, me, { weapon: 'basic', angleDeg, power }, match.wind);
+    if (tr.hitTank === enemy.id) return 0;
+    return tr.impact ? Math.hypot(tr.impact.x - enemy.x, tr.impact.y - enemy.y) : Infinity;
+  };
+  const search = (angles: number[], powers: number[], start: Aim): Aim => {
+    let best = start;
+    for (const angleDeg of angles) {
+      for (const power of powers) {
+        const miss = missOf(angleDeg, power);
+        if (miss < best.miss) best = { angleDeg, power, miss };
+      }
     }
-  }
-  return best;
+    return best;
+  };
+  const coarse = search(range(a0, a1, 10), range(20, 100, 5), { angleDeg: (a0 + a1) / 2, power: 60, miss: Infinity });
+  if (coarse.miss === 0) return coarse;
+  return search(
+    range(Math.max(a0, coarse.angleDeg - 5), Math.min(a1, coarse.angleDeg + 5), 1),
+    range(Math.max(20, coarse.power - 5), Math.min(100, coarse.power + 5), 1),
+    coarse,
+  );
+}
+
+function range(from: number, to: number, step: number): number[] {
+  const out: number[] = [];
+  for (let v = from; v <= to; v += step) out.push(v);
+  return out;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
