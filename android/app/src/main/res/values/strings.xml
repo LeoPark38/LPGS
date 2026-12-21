@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">BoomCrash</string>
+    <string name="title_activity_main">BoomCrash</string>
+    <string name="package_name">com.lpgs.boomcrash</string>
+    <string name="custom_url_scheme">com.lpgs.boomcrash</string>
+</resources>

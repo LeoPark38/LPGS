@@ -14,10 +14,13 @@
     "e2e:online": "firebase emulators:exec --only database,auth \"playwright test --config playwright.online.config.ts --trace off\""
   },
   "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
     "firebase": "^13.5.1",
     "phaser": "^4.3.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.1",
     "@firebase/rules-unit-testing": "^6.0.0",
     "@playwright/test": "1.63.0",
     "@types/node": "^22.20.8",
