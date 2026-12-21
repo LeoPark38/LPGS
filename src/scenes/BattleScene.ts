@@ -1,30 +1,40 @@
 import * as Phaser from 'phaser';
-import { Match, type ShotResult } from '../logic/match';
+import { Match } from '../logic/match';
 import { chooseAction, type AiAction } from '../logic/ai';
+import { simulateShot } from '../logic/physics';
 import { Rng } from '../logic/rng';
 import { TurnTimer } from '../logic/turnTimer';
-import type { PlayerIndex, ShotInput, TankState, TerrainStyle, WeaponId, Winner } from '../logic/types';
+import type { PlayerIndex, ShotInput, TankState, TerrainStyle, Vec, WeaponId, Winner } from '../logic/types';
+import type { OnlineBattle } from '../online/onlineBattle';
+import type { TurnRecord } from '../online/protocol';
+import { clearSession } from '../online/session';
 import { dragToShot } from '../input/aim';
 import { sfx } from '../audio/sfx';
 import { TerrainView } from '../render/terrainView';
 import { TankView } from '../render/tankView';
 import { Hud } from '../render/hud';
+import { addButton } from '../render/button';
 import { COLORS, FONT } from '../config/assets';
-import { SIM_DT, TAP_CANCEL_PX, TURN_SECONDS, WEAPONS, WORLD_H, WORLD_W } from '../config/balance';
+import { ONLINE, SIM_DT, TAP_CANCEL_PX, TURN_SECONDS, WEAPONS, WORLD_H, WORLD_W } from '../config/balance';
+import { devOverrides } from '../config/devOverrides';
 
 export type BattleMode =
   | { kind: 'local' }
   | { kind: 'ai'; difficulty: 'easy' | 'normal' }
   | { kind: 'online'; roomId: string; me: PlayerIndex; from: 'quick' | 'invite' };
-type Phase = 'overlay' | 'aiming' | 'flying' | 'over';
+/** waiting: 온라인에서 내 기록을 보내고 서버 응답을 기다리는 중 */
+type Phase = 'loading' | 'overlay' | 'aiming' | 'waiting' | 'flying' | 'over';
+type Protocol = typeof import('../online/protocol');
 
 const AIM_GRAB_RADIUS = 120;
 const STYLES: TerrainStyle[] = ['hills', 'valley', 'mountain'];
+const OPPONENT_MOVE_MS = 400;
+const SERVER_RESULT_WAIT_MS = 3000;
 
 export class BattleScene extends Phaser.Scene {
   private mode: BattleMode = { kind: 'local' };
   private seed = 0;
-  private match!: Match;
+  private match: Match | null = null;
   private timer!: TurnTimer;
   private terrainView!: TerrainView;
   private tankViews!: TankView[];
@@ -32,7 +42,9 @@ export class BattleScene extends Phaser.Scene {
   private aimLine!: Phaser.GameObjects.Graphics;
   private shell!: Phaser.GameObjects.Graphics;
   private overlay?: Phaser.GameObjects.Container;
+  private dialog?: Phaser.GameObjects.Container;
   private hint!: Phaser.GameObjects.Text;
+  private banner!: Phaser.GameObjects.Text;
 
   private phase: Phase = 'aiming';
   private selected: WeaponId = 'basic';
@@ -43,8 +55,18 @@ export class BattleScene extends Phaser.Scene {
   private lastAngle: [number, number] = [45, 135];
   private aiRng = new Rng(0);
   private aiMove: { action: AiAction; left: number } | null = null;
-  /** 낙하 애니메이션 중 표시용 y (없으면 실제 y) */
-  private displayY: [number | null, number | null] = [null, null];
+  /** 애니메이션 중 표시용 위치 (없으면 실제 위치) */
+  private displayPos: [Vec | null, Vec | null] = [null, null];
+
+  // ---- 온라인 ----
+  private online: OnlineBattle | null = null;
+  private proto: Protocol | null = null;
+  private pending: TurnRecord[] = [];
+  private busy = false;
+  private turnStartedAt = 0;
+  private skipSent = false;
+  private forfeitSent = false;
+  private finished = false;
 
   constructor() {
     super('Battle');
@@ -53,59 +75,88 @@ export class BattleScene extends Phaser.Scene {
   init(data: { mode?: BattleMode; seed?: number }): void {
     this.mode = data.mode ?? { kind: 'local' };
     this.seed = data.seed ?? Math.floor(Math.random() * 2 ** 32);
+    this.match = null;
     this.phase = 'aiming';
     this.selected = 'basic';
     this.aim = null;
     this.dragging = false;
     this.moveDir = 0;
     this.lastAngle = [45, 135];
-    this.displayY = [null, null];
+    this.displayPos = [null, null];
     this.overlay = undefined;
+    this.dialog = undefined;
     this.aiRng = new Rng(this.seed ^ 0x5bd1e995);
     this.aiMove = null;
+    this.online = null;
+    this.proto = null;
+    this.pending = [];
+    this.busy = false;
+    this.skipSent = false;
+    this.forfeitSent = false;
+    this.finished = false;
+  }
+
+  private turnSeconds(): number {
+    return devOverrides.turnSeconds ?? TURN_SECONDS;
   }
 
   create(): void {
+    this.timer = new TurnTimer(this.turnSeconds());
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      if (this.finished) this.online?.scheduleCleanup();
+      this.online?.leave();
+    });
+    if (this.mode.kind === 'online') {
+      void this.startOnline(this.mode);
+      return;
+    }
     const rng = new Rng(this.seed);
     const style = STYLES[rng.int(0, STYLES.length - 1)];
     const firstPlayer = rng.int(0, 1) as PlayerIndex;
-    this.match = new Match({ seed: this.seed, style, firstPlayer });
-    this.timer = new TurnTimer(TURN_SECONDS);
+    this.setupBattle(new Match({ seed: this.seed, style, firstPlayer }));
+    this.startTurn();
+  }
 
-    this.terrainView = new TerrainView(this, this.match.terrain);
+  /** 화면 구성 (온라인은 서버에서 기록을 받은 뒤에 호출) */
+  private setupBattle(match: Match): void {
+    this.match = match;
+    this.terrainView = new TerrainView(this, match.terrain);
     this.tankViews = [new TankView(this, 0), new TankView(this, 1)];
     this.aimLine = this.add.graphics();
     this.shell = this.add.graphics();
-    this.hint = this.add.text(WORLD_W / 2, 100, '탱크 주변을 끌어서 조준하고, 손을 떼면 발사!', {
-      fontFamily: FONT, fontSize: '20px', color: COLORS.uiText, stroke: '#000000', strokeThickness: 3,
-    }).setOrigin(0.5);
+    this.hint = this.add.text(WORLD_W / 2, 100, '탱크 주변을 끌어서 조준하고, 손을 떼면 발사!', textStyle(20)).setOrigin(0.5);
+    this.banner = this.add.text(WORLD_W / 2, 140, '', textStyle(24, '#ffd93d')).setOrigin(0.5).setVisible(false);
 
     this.hud = new Hud(this, this.playerNames(), {
       onWeapon: (w) => { this.selected = w; },
       onMoveStart: (dir) => { if (this.canAct()) this.moveDir = dir; },
       onMoveEnd: () => { this.moveDir = 0; },
     });
+    addButton(this, 410, 40, '나가기', () => this.confirmExit(), 100, 40);
 
     this.input.on('pointerdown', this.onPointerDown, this);
     this.input.on('pointermove', this.onPointerMove, this);
     this.input.on('pointerup', this.onPointerUp, this);
 
-    const onVisibility = () => {
-      if (document.hidden) this.timer.pause();
-      else if (this.phase === 'aiming' && this.isHumanTurn()) this.timer.resume();
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => document.removeEventListener('visibilitychange', onVisibility));
-
-    this.startTurn();
+    if (this.mode.kind !== 'online') {
+      // 로컬 대전만: 앱이 백그라운드로 가면 턴 시간을 멈춘다 (온라인은 상대가 있으니 멈추지 않음)
+      const onVisibility = () => {
+        if (document.hidden) this.timer.pause();
+        else if (this.phase === 'aiming' && this.isHumanTurn() && !this.dialog) this.timer.resume();
+      };
+      document.addEventListener('visibilitychange', onVisibility);
+      this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => document.removeEventListener('visibilitychange', onVisibility));
+    }
   }
 
   update(_time: number, delta: number): void {
+    const m = this.match;
+    if (!m) return;
     const dt = Math.min(delta / 1000, 0.1);
-    if (this.moveDir !== 0 && this.canAct()) this.match.move(this.moveDir, dt);
+    if (this.moveDir !== 0 && this.canAct()) m.move(this.moveDir, dt);
     if (this.aiMove) {
       const step = Math.min(dt, this.aiMove.left);
-      this.match.move(this.aiMove.action.moveDir as -1 | 1, step);
+      m.move(this.aiMove.action.moveDir as -1 | 1, step);
       this.aiMove.left -= step;
       if (this.aiMove.left <= 0) {
         const { action } = this.aiMove;
@@ -114,10 +165,11 @@ export class BattleScene extends Phaser.Scene {
       }
     }
 
-    if (this.timer.tick(dt) && this.phase === 'aiming') {
+    if (this.mode.kind === 'online') this.updateOnlineClock();
+    else if (this.timer.tick(dt) && this.phase === 'aiming') {
       this.dragging = false;
       this.aim = null;
-      this.match.skipTurn();
+      m.skipTurn();
       this.startTurn();
     }
     this.render();
@@ -126,10 +178,13 @@ export class BattleScene extends Phaser.Scene {
   // ---- 테스트 훅에서 쓰는 공개 메서드 ----
   getState() {
     const m = this.match;
+    if (!m) return null;
     return {
       current: m.current, hp: [m.tanks[0].hp, m.tanks[1].hp] as [number, number], winner: m.winner, turnNumber: m.turnNumber,
       phase: this.phase, remaining: this.timer.remaining, selected: this.selected,
       tanks: m.tanks.map((t) => ({ x: t.x, y: t.y, fuel: t.fuel, ammo: { ...t.ammo } })),
+      me: this.mode.kind === 'online' ? this.mode.me : null,
+      opponentOnline: this.online ? this.online.opponentOfflineMs() === null : null,
     };
   }
 
@@ -144,11 +199,17 @@ export class BattleScene extends Phaser.Scene {
 
   // ---- 턴 진행 ----
   protected startTurn(): void {
+    const m = this.match!;
     this.timer.reset();
     this.aim = null;
     this.selected = 'basic'; // 같은 폰 대전에서 앞 사람이 고른 포탄이 넘어가지 않게
-    this.hint.setVisible(this.match.turnNumber <= 2 && this.isHumanTurn());
-    if (this.mode.kind === 'local') {
+    this.hint.setVisible(m.turnNumber <= 2 && this.isHumanTurn());
+    if (this.mode.kind === 'online') {
+      this.turnStartedAt = Date.now();
+      this.skipSent = false;
+      this.phase = 'aiming';
+      this.hud.setInputEnabled(this.isHumanTurn());
+    } else if (this.mode.kind === 'local') {
       this.hud.setInputEnabled(true);
       this.showOverlay();
     } else if (this.isHumanTurn()) {
@@ -160,7 +221,9 @@ export class BattleScene extends Phaser.Scene {
   }
 
   protected isHumanTurn(): boolean {
-    return !(this.mode.kind === 'ai' && this.match.current === 1);
+    const m = this.match!;
+    if (this.mode.kind === 'online') return m.current === this.mode.me;
+    return !(this.mode.kind === 'ai' && m.current === 1);
   }
 
   // ---- 컴퓨터 차례: 생각 → (이동) → 조준 보여주기 → 발사 ----
@@ -171,84 +234,270 @@ export class BattleScene extends Phaser.Scene {
     this.hud.setInputEnabled(false);
     this.timer.pause();
     this.time.delayedCall(800, () => {
-      const action = chooseAction(this.match, difficulty, this.aiRng);
+      const action = chooseAction(this.match!, difficulty, this.aiRng);
       if (action.moveDir !== 0 && action.moveSeconds > 0) this.aiMove = { action, left: action.moveSeconds };
       else this.aiAimAndFire(action);
     });
   }
 
   private aiAimAndFire(action: AiAction): void {
-    this.lastAngle[this.match.current] = action.shot.angleDeg;
+    this.lastAngle[this.match!.current] = action.shot.angleDeg;
     this.time.delayedCall(500, () => this.fire(action.shot));
   }
 
   private canAct(): boolean {
-    return this.phase === 'aiming' && this.isHumanTurn() && this.match.winner === null;
+    return this.phase === 'aiming' && !!this.match && this.isHumanTurn() && this.match.winner === null && !this.dialog;
   }
 
-  protected fire(input: ShotInput): void {
-    if (!this.match.canFire(input.weapon)) return;
-    this.phase = 'flying';
+  private lockInput(): void {
     this.dragging = false;
     this.aim = null;
     this.moveDir = 0;
     this.hint.setVisible(false);
     this.hud.setInputEnabled(false);
-    this.timer.pause();
-    this.lastAngle[this.match.current] = input.angleDeg;
-    sfx.play('fire');
+  }
 
-    const result = this.match.computeShot(input);
-    const duration = Phaser.Math.Clamp(result.path.length * SIM_DT * 1000, 600, 2500);
-    this.tweens.addCounter({
-      from: 0, to: result.path.length - 1, duration,
-      onUpdate: (tw) => this.drawShell(result, Math.floor(tw.getValue() ?? 0)),
-      onComplete: () => this.onImpact(result),
+  protected fire(input: ShotInput): void {
+    const m = this.match!;
+    if (!m.canFire(input.weapon)) return;
+    this.lastAngle[m.current] = input.angleDeg;
+    this.lockInput();
+
+    if (this.mode.kind === 'online') {
+      // 서버가 받아들인 기록만 화면에 반영한다 (onTurn 으로 돌아옴)
+      this.phase = 'waiting';
+      const result = m.computeShot(input);
+      void this.online!.submit(this.proto!.shotRecord(m, result));
+      return;
+    }
+
+    this.phase = 'flying';
+    this.timer.pause();
+    sfx.play('fire');
+    const result = m.computeShot(input);
+    this.animateShell(result.path, () => {
+      const before = m.tanks.map((t) => ({ x: t.x, y: t.y }));
+      m.applyShot(result);
+      this.showImpact(input.weapon, result.impact, result.damage, before);
+      this.time.delayedCall(500, () => {
+        if (m.winner !== null) this.finish(m.winner);
+        else this.startTurn();
+      });
     });
   }
 
-  private onImpact(result: ShotResult): void {
-    this.shell.clear();
-    const before = this.match.tanks.map((t) => t.y);
-    this.match.applyShot(result);
-    this.terrainView.sync();
+  private animateShell(path: Vec[], onDone: () => void): void {
+    const duration = Phaser.Math.Clamp(path.length * SIM_DT * 1000, 600, 2500);
+    this.tweens.addCounter({
+      from: 0, to: path.length - 1, duration,
+      onUpdate: (tw) => this.drawShell(path, Math.floor(tw.getValue() ?? 0)),
+      onComplete: () => { this.shell.clear(); onDone(); },
+    });
+  }
 
-    if (result.impact) {
+  /** 착탄 연출: 폭발, 지형 갱신, 피해 숫자, 낙하 */
+  private showImpact(weapon: WeaponId, impact: Vec | null, damage: [number, number], before: Vec[]): void {
+    const m = this.match!;
+    this.terrainView.sync();
+    if (impact) {
       sfx.play('boom');
-      const r = WEAPONS[result.input.weapon].radius;
-      const boom = this.add.circle(result.impact.x, result.impact.y, r, 0xffa94d, 0.8);
+      const boom = this.add.circle(impact.x, impact.y, WEAPONS[weapon].radius, 0xffa94d, 0.8);
       this.tweens.add({ targets: boom, scale: { from: 0.3, to: 1.2 }, alpha: 0, duration: 400, onComplete: () => boom.destroy() });
     }
-    result.damage.forEach((d, i) => {
-      const t = this.match.tanks[i];
+    damage.forEach((d, i) => {
+      const t = m.tanks[i];
       if (d > 0) this.floatText(t.x, t.y - 40, `-${d}`);
-      if (t.y !== before[i]) {
-        this.displayY[i] = before[i];
-        this.tweens.addCounter({
-          from: before[i], to: t.y, duration: 300,
-          onUpdate: (tw) => { this.displayY[i] = tw.getValue(); },
-          onComplete: () => { this.displayY[i] = null; },
-        });
-      }
+      if (t.y !== before[i].y) this.tweenTank(i, before[i], { x: t.x, y: t.y }, 300);
     });
+  }
 
-    this.time.delayedCall(500, () => {
-      if (this.match.winner !== null) this.finish(this.match.winner);
-      else this.startTurn();
+  private tweenTank(i: number, from: Vec, to: Vec, duration: number, onDone?: () => void): void {
+    this.displayPos[i] = from;
+    this.tweens.addCounter({
+      from: 0, to: 1, duration,
+      onUpdate: (tw) => {
+        const k = tw.getValue() ?? 0;
+        this.displayPos[i] = { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k };
+      },
+      onComplete: () => { this.displayPos[i] = null; onDone?.(); },
     });
   }
 
   private finish(winner: Winner): void {
     this.phase = 'over';
     sfx.play('win');
-    this.time.delayedCall(1000, () => this.scene.start('Result', { winner, mode: this.mode }));
+    this.time.delayedCall(1000, () => this.scene.start('Result', { winner, mode: this.mode, forfeitBy: null }));
+  }
+
+  // ---- 온라인 ----
+  private async startOnline(mode: Extract<BattleMode, { kind: 'online' }>): Promise<void> {
+    this.phase = 'loading';
+    const loading = this.add.text(WORLD_W / 2, WORLD_H / 2, '상대와 연결 중...', textStyle(36)).setOrigin(0.5);
+    try {
+      const [{ OnlineBattle }, proto] = await Promise.all([import('../online/onlineBattle'), import('../online/protocol')]);
+      this.proto = proto;
+      const ob = await OnlineBattle.start(mode.roomId, mode.me, {
+        onReady: (room, records) => {
+          loading.destroy();
+          this.setupBattle(proto.replay(room.setup, records));
+          if (room.winner === null && this.match!.winner === null) this.startTurn();
+          else this.phase = 'over';
+        },
+        onTurn: (rec) => { this.pending.push(rec); this.processNext(); },
+        onOpponentOnline: () => {},
+        onOver: (winner, forfeitBy) => this.finishOnline(winner, forfeitBy),
+        onError: () => this.showOnlineError(),
+      });
+      if (!this.sys.isActive()) { ob.leave(); return; } // 그사이 화면을 떠났으면
+      this.online = ob;
+      this.time.addEvent({ delay: 500, loop: true, callback: () => this.checkOpponent() });
+    } catch {
+      loading.destroy();
+      this.showOnlineError();
+    }
+  }
+
+  /** 온라인 턴 시간: 기기 시계로 흐른다 (백그라운드여도 멈추지 않음) */
+  private updateOnlineClock(): void {
+    const m = this.match!;
+    if (this.phase !== 'aiming' || m.winner !== null || this.finished || !this.online) return;
+    const elapsed = (Date.now() - this.turnStartedAt) / 1000;
+    this.timer.remaining = Math.max(0, this.turnSeconds() - elapsed);
+    if (this.skipSent) return;
+    if (this.isHumanTurn() && this.timer.remaining === 0) {
+      this.skipSent = true;
+      this.lockInput();
+      this.phase = 'waiting';
+      void this.online.submit(this.proto!.skipRecord(m));
+    } else if (!this.isHumanTurn() && elapsed >= this.turnSeconds() + ONLINE.TURN_GRACE_SEC) {
+      // 상대가 시간 안에 아무것도 보내지 않음: 내가 대신 턴을 넘긴다 (먼저 쓴 기록 하나만 남는다)
+      this.skipSent = true;
+      void this.online.submit(this.proto!.skipRecord(m));
+    }
+  }
+
+  /** 서버가 받아들인 기록을 순서대로 화면에 적용한다. 밀린 기록이 있으면 애니메이션 없이 바로. */
+  private processNext(): void {
+    const m = this.match;
+    const proto = this.proto;
+    if (!m || !proto || this.busy || this.pending.length === 0 || this.finished) return;
+    const rec = this.pending.shift()!;
+    if (rec.n < m.turnNumber) { this.processNext(); return; }
+    this.busy = true;
+    this.lockInput();
+    this.phase = 'flying';
+    const instant = this.pending.length > 0;
+    const me = (this.mode as Extract<BattleMode, { kind: 'online' }>).me;
+
+    const land = () => {
+      const before = m.tanks.map((t) => ({ x: t.x, y: t.y }));
+      proto.applyRecord(m, rec);
+      if (rec.kind === 'shot') {
+        const r = rec.result;
+        this.showImpact(rec.input.weapon, r.impact ?? null, r.damage ?? [0, 0], before);
+      }
+      this.time.delayedCall(instant ? 0 : 500, () => {
+        this.busy = false;
+        if (m.winner !== null) this.onOnlineMatchDecided(m.winner);
+        else this.startTurn();
+        this.processNext();
+      });
+    };
+
+    const fly = () => {
+      m.placeTank(rec.pos);
+      if (rec.kind === 'skip' || instant) { land(); return; }
+      this.lastAngle[rec.by] = rec.input.angleDeg;
+      const shooter = m.tanks[rec.by];
+      const path = simulateShot(m.terrain, m.tanks, shooter, rec.input, m.wind).path; // 연출용 (결과는 기록을 따름)
+      sfx.play('fire');
+      this.animateShell(path, land);
+    };
+
+    const t = m.tanks[rec.by];
+    const moved = t.x !== rec.pos.x || t.y !== rec.pos.y;
+    if (rec.by !== me && moved && !instant) this.tweenTank(rec.by, { x: t.x, y: t.y }, rec.pos, OPPONENT_MOVE_MS, fly);
+    else fly();
+  }
+
+  /** 기록으로 승부가 났다: 방장이 결과를 기록하고, 서버 결과를 최종으로 따른다 */
+  private onOnlineMatchDecided(winner: Winner): void {
+    this.phase = 'over';
+    const me = (this.mode as Extract<BattleMode, { kind: 'online' }>).me;
+    if (me === 0) void this.online?.declareWinner(winner, null);
+    this.time.delayedCall(SERVER_RESULT_WAIT_MS, () => this.finishOnline(winner, null));
+  }
+
+  private finishOnline(winner: Winner, forfeitBy: PlayerIndex | null): void {
+    if (this.finished) return;
+    this.finished = true;
+    this.phase = 'over';
+    this.lockInputIfReady();
+    clearSession();
+    sfx.play('win');
+    this.time.delayedCall(1000, () => this.scene.start('Result', { winner, mode: this.mode, forfeitBy }));
+  }
+
+  private lockInputIfReady(): void {
+    if (this.match) this.lockInput();
+  }
+
+  /** 상대 연결 끊김 안내와 기권 처리 */
+  private checkOpponent(): void {
+    const ob = this.online;
+    if (!ob || !this.match || this.finished) { this.banner?.setVisible(false); return; }
+    const ms = ob.opponentOfflineMs();
+    if (ms === null) { this.banner.setVisible(false); return; }
+    const left = Math.max(0, ONLINE.FORFEIT_SEC * 1000 - ms);
+    if (ob.wasOpponentOnline() || ms > 3000) {
+      const s = Math.ceil(left / 1000);
+      this.banner.setText(`상대 연결 끊김 — ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} 후 기권 처리`).setVisible(true);
+    }
+    if (left === 0 && !this.forfeitSent) {
+      this.forfeitSent = true;
+      const me = (this.mode as Extract<BattleMode, { kind: 'online' }>).me;
+      void ob.declareWinner(me, me === 0 ? 1 : 0); // 결과는 onOver 로 돌아온다
+    }
+  }
+
+  private showOnlineError(): void {
+    clearSession();
+    this.add.text(WORLD_W / 2, WORLD_H / 2 - 40, '대전에 연결할 수 없어요', textStyle(36)).setOrigin(0.5);
+    addButton(this, WORLD_W / 2, WORLD_H / 2 + 50, '메인으로', () => this.scene.start('Title'));
+  }
+
+  // ---- 나가기 ----
+  private confirmExit(): void {
+    if (this.dialog || this.phase === 'over') return;
+    const online = this.mode.kind === 'online';
+    if (!online) this.timer.pause();
+    const bg = this.add.rectangle(WORLD_W / 2, WORLD_H / 2, WORLD_W, WORLD_H, 0x000000, 0.6).setInteractive();
+    const label = this.add.text(WORLD_W / 2, WORLD_H / 2 - 50, online ? '나가면 기권패가 됩니다.\n나갈까요?' : '대전을 그만두고 메인으로 갈까요?',
+      { ...textStyle(32), align: 'center' }).setOrigin(0.5);
+    const yes = addButton(this, WORLD_W / 2 - 100, WORLD_H / 2 + 50, '나가기', () => void this.exit(), 180);
+    const no = addButton(this, WORLD_W / 2 + 100, WORLD_H / 2 + 50, '계속하기', () => {
+      this.dialog?.destroy();
+      this.dialog = undefined;
+      if (!online && this.phase === 'aiming' && this.isHumanTurn()) this.timer.resume();
+    }, 180);
+    this.dialog = this.add.container(0, 0, [bg, label, yes, no]);
+  }
+
+  private async exit(): Promise<void> {
+    if (this.mode.kind === 'online' && this.online && !this.finished) {
+      const me = this.mode.me;
+      this.finished = true; // 결과 화면 대신 메인으로
+      await this.online.declareWinner(me === 0 ? 1 : 0, me);
+      clearSession();
+    }
+    this.scene.start('Title');
   }
 
   // ---- 입력 ----
   private onPointerDown(p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]): void {
     sfx.unlock();
     if (!this.canAct() || over.some((o) => this.hud.isHudObject(o))) return;
-    const t = this.match.tanks[this.match.current];
+    const t = this.match!.tanks[this.match!.current];
     if (Math.hypot(p.worldX - t.x, p.worldY - t.y) > AIM_GRAB_RADIUS) return;
     this.dragging = true;
     this.pressAt = { x: p.worldX, y: p.worldY };
@@ -257,9 +506,9 @@ export class BattleScene extends Phaser.Scene {
 
   private onPointerMove(p: Phaser.Input.Pointer): void {
     if (!this.dragging || !this.canAct()) return;
-    const t = this.match.tanks[this.match.current];
+    const t = this.match!.tanks[this.match!.current];
     this.aim = dragToShot(p.worldX - t.x, p.worldY - t.y);
-    if (this.aim) this.lastAngle[this.match.current] = this.aim.angleDeg;
+    if (this.aim) this.lastAngle[this.match!.current] = this.aim.angleDeg;
   }
 
   private onPointerUp(p: Phaser.Input.Pointer): void {
@@ -276,11 +525,10 @@ export class BattleScene extends Phaser.Scene {
   private showOverlay(): void {
     this.phase = 'overlay';
     this.timer.pause();
-    const n = this.match.current + 1;
+    const n = this.match!.current + 1;
     const bg = this.add.rectangle(WORLD_W / 2, WORLD_H / 2, WORLD_W, WORLD_H, 0x000000, 0.6).setInteractive();
-    const label = this.add.text(WORLD_W / 2, WORLD_H / 2, `플레이어 ${n} 차례\n화면을 터치하세요`, {
-      fontFamily: FONT, fontSize: '40px', color: COLORS.uiText, align: 'center', stroke: '#000000', strokeThickness: 4,
-    }).setOrigin(0.5);
+    const label = this.add.text(WORLD_W / 2, WORLD_H / 2, `플레이어 ${n} 차례\n화면을 터치하세요`,
+      { ...textStyle(40), align: 'center' }).setOrigin(0.5);
     this.overlay = this.add.container(0, 0, [bg, label]);
     // 손을 뗄 때 닫는다: 누르는 순간 닫으면 같은 터치가 조준·발사로 이어진다
     bg.once('pointerup', () => this.hideOverlay());
@@ -295,34 +543,36 @@ export class BattleScene extends Phaser.Scene {
 
   // ---- 그리기 ----
   private render(): void {
-    this.match.tanks.forEach((t, i) => {
-      const shown: TankState = this.displayY[i] === null ? t : { ...t, y: this.displayY[i]! };
+    const m = this.match!;
+    m.tanks.forEach((t, i) => {
+      const d = this.displayPos[i];
+      const shown: TankState = d === null ? t : { ...t, x: d.x, y: d.y };
       this.tankViews[i].sync(shown, this.lastAngle[i]);
     });
     this.aimLine.clear();
     if (this.aim && this.dragging) {
-      const t = this.match.tanks[this.match.current];
+      const t = m.tanks[m.current];
       const rad = Phaser.Math.DegToRad(this.aim.angleDeg);
       const len = 30 + this.aim.power * 1.2;
       for (let d = 30; d < len; d += 12) {
         this.aimLine.fillStyle(0xffffff, 0.9).fillCircle(t.x + Math.cos(rad) * d, t.y - Math.sin(rad) * d, 3);
       }
     }
-    this.hud.update({ match: this.match, remaining: this.timer.remaining, selected: this.selected, aim: this.aim });
+    this.hud.update({ match: m, remaining: this.timer.remaining, selected: this.selected, aim: this.aim });
   }
 
-  private drawShell(result: ShotResult, i: number): void {
+  private drawShell(path: Vec[], i: number): void {
     const g = this.shell.clear();
     for (let k = Math.max(0, i - 12); k < i; k++) {
-      const p = result.path[k];
+      const p = path[k];
       g.fillStyle(0xffffff, (k - (i - 12)) / 12 * 0.6).fillCircle(p.x, p.y, 2);
     }
-    const p = result.path[i];
+    const p = path[i];
     g.fillStyle(0x222222, 1).fillCircle(p.x, p.y, 6);
   }
 
   private floatText(x: number, y: number, s: string): void {
-    const t = this.add.text(x, y, s, { fontFamily: FONT, fontSize: '26px', color: '#ff4d4d', stroke: '#000000', strokeThickness: 4 }).setOrigin(0.5);
+    const t = this.add.text(x, y, s, textStyle(26, '#ff4d4d')).setOrigin(0.5);
     this.tweens.add({ targets: t, y: y - 40, alpha: 0, duration: 1000, onComplete: () => t.destroy() });
   }
 
@@ -331,4 +581,8 @@ export class BattleScene extends Phaser.Scene {
     if (this.mode.kind === 'online') return this.mode.me === 0 ? ['나', '상대'] : ['상대', '나'];
     return ['플레이어 1', '플레이어 2'];
   }
+}
+
+function textStyle(size: number, color = COLORS.uiText): Phaser.Types.GameObjects.Text.TextStyle {
+  return { fontFamily: FONT, fontSize: `${size}px`, color, stroke: '#000000', strokeThickness: size >= 36 ? 4 : 3 };
 }

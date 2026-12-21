@@ -2,6 +2,8 @@ import type * as Phaser from 'phaser';
 import type { BattleMode, BattleScene } from './scenes/BattleScene';
 import type { LobbyScene } from './scenes/LobbyScene';
 import type { ShotInput, Winner } from './logic/types';
+import { devOverrides } from './config/devOverrides';
+import { ONLINE } from './config/balance';
 
 declare global {
   interface Window {
@@ -11,7 +13,7 @@ declare global {
       fire(input: ShotInput): void;
       skipOverlay(): void;
       startBattle(mode: BattleMode, seed?: number): void;
-      showResult(winner: Winner, mode: BattleMode): void;
+      showResult(winner: Winner, mode: BattleMode, forfeitBy?: 0 | 1 | null): void;
       lobbyState(): { phase: string; code: string | null } | null;
     };
   }
@@ -20,6 +22,10 @@ declare global {
 /** 개발·테스트 빌드에서만 window.__BOOM__ 으로 게임 상태를 노출한다. */
 export function registerTestHooks(game: Phaser.Game): void {
   if (import.meta.env.PROD) return;
+  // E2E용: ?turnSec=3&forfeitSec=5 처럼 시간을 줄인다
+  const q = new URLSearchParams(location.search);
+  if (q.has('turnSec')) devOverrides.turnSeconds = Number(q.get('turnSec'));
+  if (q.has('forfeitSec')) ONLINE.FORFEIT_SEC = Number(q.get('forfeitSec'));
   const battle = () => {
     const s = game.scene.getScene('Battle') as BattleScene | null;
     return s && game.scene.isActive('Battle') ? s : null;
@@ -35,8 +41,8 @@ export function registerTestHooks(game: Phaser.Game): void {
       else game.scene.start('Battle', { mode, seed });
     },
     lobbyState: () => (game.scene.isActive('Lobby') ? (game.scene.getScene('Lobby') as LobbyScene).getLobbyState() : null),
-    showResult: (winner, mode) => {
-      game.scene.getScenes(true)[0]?.scene.start('Result', { winner, mode });
+    showResult: (winner, mode, forfeitBy = null) => {
+      game.scene.getScenes(true)[0]?.scene.start('Result', { winner, mode, forfeitBy });
     },
   };
 }

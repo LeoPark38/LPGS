@@ -43,6 +43,12 @@ function toRoomDoc(v: MetaValue): RoomDoc {
   };
 }
 
+/** 방 정보를 한 번 읽는다. 없으면 null */
+export async function readRoom(o: Online, roomId: string): Promise<RoomDoc | null> {
+  const snap = await get(metaRef(o, roomId));
+  return snap.exists() ? toRoomDoc(snap.val()) : null;
+}
+
 export async function createRoom(o: Online, withCode: boolean): Promise<{ roomId: string; code: string | null }> {
   const roomId = push(ref(o.db, 'rooms')).key!;
   const code = withCode ? await claimCode(o, roomId) : null;
