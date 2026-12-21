@@ -1,15 +1,16 @@
 import { Rng } from './rng';
 import type { Carve, TerrainStyle } from './types';
-import { SPAWN_X, WORLD_H, WORLD_W } from '../config/balance';
-
-const SPAWN_FLAT_PX = 24;
-const SPAWN_BLEND_PX = 24;
+import {
+  SPAWN_BLEND_PX, SPAWN_FLAT_PX, SPAWN_MAX_HEIGHT_DIFF, SPAWN_PREFERRED, SPAWN_RANGES, WORLD_H, WORLD_W,
+} from '../config/balance';
 
 /** 파괴 가능한 지형. mask[y * width + x] === 1 이면 땅. */
 export class Terrain {
   readonly width: number;
   readonly height: number;
   readonly mask: Uint8Array;
+  /** 두 탱크의 시작 열 (x) */
+  spawnX: [number, number] = [0, 0];
   version = 0;
 
   private constructor(width: number, height: number) {
@@ -20,7 +21,8 @@ export class Terrain {
 
   static generate(seed: number, style: TerrainStyle, width = WORLD_W, height = WORLD_H): Terrain {
     const t = new Terrain(width, height);
-    const heights = groundHeights(new Rng(seed), style, width, height);
+    const { heights, spawnX } = groundHeights(new Rng(seed), style, width, height);
+    t.spawnX = spawnX;
     for (let x = 0; x < width; x++) {
       for (let y = heights[x]; y < height; y++) t.mask[y * width + x] = 1;
     }
@@ -58,7 +60,7 @@ export class Terrain {
 }
 
 /** 열마다 지면 y (위쪽 땅의 시작 y). */
-function groundHeights(rng: Rng, style: TerrainStyle, width: number, height: number): number[] {
+function groundHeights(rng: Rng, style: TerrainStyle, width: number, height: number): { heights: number[]; spawnX: [number, number] } {
   const waves = [
     { amp: 0.08, freq: rng.range(1, 2), phase: rng.range(0, Math.PI * 2) },
     { amp: 0.04, freq: rng.range(3, 5), phase: rng.range(0, Math.PI * 2) },
@@ -80,17 +82,36 @@ function groundHeights(rng: Rng, style: TerrainStyle, width: number, height: num
     raw.push(Math.min(maxY, Math.max(minY, y * height)));
   }
 
-  // 출발 지점 주변을 평탄하게 만들고, 바깥쪽으로 부드럽게 이어 붙인다.
+  // 두 시작 지점: 높이가 가장 비슷한 열 쌍을 고른다. 비슷하면 선호 위치에 가까운 쪽.
+  const [rangeL, rangeR] = SPAWN_RANGES.map(([a, b]) => [Math.round(a * width), Math.round(b * width)]);
+  const prefL = SPAWN_PREFERRED[0] * width, prefR = SPAWN_PREFERRED[1] * width;
+  let best = { l: rangeL[0], r: rangeR[0], score: Infinity };
+  for (let l = rangeL[0]; l <= rangeL[1]; l += 2) {
+    for (let r = rangeR[0]; r <= rangeR[1]; r += 2) {
+      const score = Math.abs(raw[l] - raw[r]) + 0.05 * (Math.abs(l - prefL) + Math.abs(r - prefR));
+      if (score < best.score) best = { l, r, score };
+    }
+  }
+  const spawnX: [number, number] = [best.l, best.r];
+
+  // 그래도 높이 차가 크면 두 지점을 서로 쪽으로 같은 만큼 끌어당긴다.
+  let [yL, yR] = [raw[best.l], raw[best.r]];
+  const excess = Math.abs(yL - yR) - SPAWN_MAX_HEIGHT_DIFF;
+  if (excess > 0) {
+    const shift = excess / 2 + 0.5; // 반올림 여유
+    if (yL > yR) { yL -= shift; yR += shift; } else { yL += shift; yR -= shift; }
+  }
+
+  // 시작 지점 주변을 평탄하게 만들고, 바깥쪽으로 부드럽게 이어 붙인다.
   const out = raw.slice();
-  for (const sx of SPAWN_X) {
-    const cx = Math.round(sx * width);
-    const flatY = raw[cx];
+  spawnX.forEach((cx, i) => {
+    const flatY = i === 0 ? yL : yR;
     for (let x = cx - SPAWN_FLAT_PX - SPAWN_BLEND_PX; x <= cx + SPAWN_FLAT_PX + SPAWN_BLEND_PX; x++) {
       if (x < 0 || x >= width) continue;
       const d = Math.abs(x - cx);
       const k = d <= SPAWN_FLAT_PX ? 1 : 1 - (d - SPAWN_FLAT_PX) / SPAWN_BLEND_PX;
       out[x] = flatY * k + raw[x] * (1 - k);
     }
-  }
-  return out.map(Math.round);
+  });
+  return { heights: out.map(Math.round), spawnX };
 }

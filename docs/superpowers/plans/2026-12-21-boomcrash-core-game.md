@@ -108,7 +108,8 @@ tests/e2e/smoke.spec.ts
   export const MAX_DRAG_PX = 200;      // 이 길이만큼 드래그하면 power 100
   export const FALL_SAFE_PX = 20;
   export const FALL_DMG_PER_PX = 0.25;
-  export const SPAWN_X = [0.15, 0.85]; // WORLD_W 비율
+  // (A묶음 검수 후 변경) SPAWN_X 대신: SPAWN_RANGES [[0.10,0.22],[0.78,0.90]], SPAWN_PREFERRED [0.15,0.85],
+  // SPAWN_MAX_HEIGHT_DIFF 40, SPAWN_FLAT_PX 24, SPAWN_BLEND_PX 24 — 시작 열은 Terrain.spawnX
   export const WEAPONS: Record<WeaponId, { name: string; damage: number; radius: number; carve: number; ammo: number }> = {
     basic: { name: '기본탄', damage: 30, radius: 28, carve: 28, ammo: -1 },
     blast: { name: '폭발탄', damage: 40, radius: 60, carve: 40, ammo: 2 },
@@ -297,7 +298,7 @@ tests/e2e/smoke.spec.ts
   }
   ```
 - 규칙:
-  - 생성: `setup.seed`로 `Terrain.generate(seed, style)`, 탱크는 `SPAWN_X` 열 지면 위, hp `MAX_HP`, fuel `FUEL_MAX`, ammo는 `WEAPONS[*].ammo`. `current = firstPlayer`. 바람은 `Rng(seed)`에서 `int(-WIND_MAX, WIND_MAX)`. 이후 바람도 같은 Rng로 이어서 뽑는다(시드가 같으면 바람 순서도 같음).
+  - 생성: `setup.seed`로 `Terrain.generate(seed, style)`, 탱크는 `terrain.spawnX` 열 지면 위, hp `MAX_HP`, fuel `FUEL_MAX`, ammo는 `WEAPONS[*].ammo`. `current = firstPlayer`. 바람은 `Rng(seed)`에서 `int(-WIND_MAX, WIND_MAX)`. 이후 바람도 같은 Rng로 이어서 뽑는다(시드가 같으면 바람 순서도 같음).
   - 데미지: 착탄이 있으면 각 탱크에 대해 `d = 중심~착탄 거리`, `reach = weapon.radius + TANK_RADIUS`, `d < reach`면 `round(weapon.damage * (1 - d/reach))`, 직격(hitTank)이면 그 탱크는 `weapon.damage` 전부. 발사자도 맞는다.
   - 지형: 착탄이 있으면 `carves = [{x, y, r: weapon.carve}]`.
   - 낙하: 지형을 깎은 뒤 각 탱크를 아래로 내려 `surfaceY(x) - TANK_RADIUS`에 놓는다. 그 열에 땅이 없으면 `fellOut=true`. 떨어진 거리 `fall > FALL_SAFE_PX`면 `round((fall-FALL_SAFE_PX)*FALL_DMG_PER_PX)` 추가 피해.

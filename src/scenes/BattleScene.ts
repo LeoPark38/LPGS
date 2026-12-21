@@ -3,7 +3,7 @@ import { Terrain } from '../logic/terrain';
 import type { PlayerIndex, TankState } from '../logic/types';
 import { TerrainView } from '../render/terrainView';
 import { TankView } from '../render/tankView';
-import { FUEL_MAX, MAX_HP, SPAWN_X, TANK_RADIUS, WEAPONS, WORLD_W } from '../config/balance';
+import { FUEL_MAX, MAX_HP, TANK_RADIUS, WEAPONS } from '../config/balance';
 
 export class BattleScene extends Phaser.Scene {
   constructor() {
@@ -17,7 +17,7 @@ export class BattleScene extends Phaser.Scene {
 
     // 임시: Match(Task 5)가 생기기 전까지 탱크를 여기서 직접 배치한다.
     const tanks = ([0, 1] as PlayerIndex[]).map((id): TankState => {
-      const x = Math.round(SPAWN_X[id] * WORLD_W);
+      const x = terrain.spawnX[id];
       return {
         id, x, y: terrain.surfaceY(x)! - TANK_RADIUS, hp: MAX_HP, fuel: FUEL_MAX,
         ammo: { basic: WEAPONS.basic.ammo, blast: WEAPONS.blast.ammo, drill: WEAPONS.drill.ammo },

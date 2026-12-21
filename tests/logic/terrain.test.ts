@@ -1,5 +1,5 @@
 import { Terrain } from '../../src/logic/terrain';
-import { SPAWN_X, WORLD_W, WORLD_H } from '../../src/config/balance';
+import { SPAWN_MAX_HEIGHT_DIFF, SPAWN_RANGES, WORLD_W, WORLD_H } from '../../src/config/balance';
 
 test('same seed and style give identical masks', () => {
   expect(Terrain.generate(5, 'hills').mask).toEqual(Terrain.generate(5, 'hills').mask);
@@ -11,8 +11,8 @@ test('different seeds give different terrain', () => {
 
 test.each(['hills', 'valley', 'mountain'] as const)('%s has ground at both spawn columns within limits', (style) => {
   const t = Terrain.generate(9, style);
-  for (const fx of SPAWN_X) {
-    const y = t.surfaceY(Math.round(fx * WORLD_W))!;
+  for (const x of t.spawnX) {
+    const y = t.surfaceY(x)!;
     expect(y).toBeGreaterThanOrEqual(0.35 * WORLD_H);
     expect(y).toBeLessThanOrEqual(0.85 * WORLD_H);
   }
@@ -40,4 +40,22 @@ test('out of bounds is never solid', () => {
   expect(t.isSolid(-1, 700)).toBe(false);
   expect(t.isSolid(WORLD_W, 700)).toBe(false);
   expect(t.isSolid(10, WORLD_H)).toBe(false);
+});
+
+test.each(['hills', 'valley', 'mountain'] as const)('%s spawn columns stay inside their ranges', (style) => {
+  for (let seed = 0; seed < 100; seed++) {
+    const t = Terrain.generate(seed, style);
+    t.spawnX.forEach((x, i) => {
+      expect(x).toBeGreaterThanOrEqual(Math.round(SPAWN_RANGES[i][0] * WORLD_W));
+      expect(x).toBeLessThanOrEqual(Math.round(SPAWN_RANGES[i][1] * WORLD_W));
+    });
+  }
+});
+
+test.each(['hills', 'valley', 'mountain'] as const)('%s spawn heights differ by at most SPAWN_MAX_HEIGHT_DIFF', (style) => {
+  for (let seed = 0; seed < 500; seed++) {
+    const t = Terrain.generate(seed, style);
+    const [a, b] = t.spawnX.map((x) => t.surfaceY(x)!);
+    expect(Math.abs(a - b)).toBeLessThanOrEqual(SPAWN_MAX_HEIGHT_DIFF);
+  }
 });

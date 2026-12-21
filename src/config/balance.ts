@@ -17,7 +17,12 @@ export const MIN_POWER = 5;
 export const MAX_DRAG_PX = 200;      // 이 길이만큼 드래그하면 power 100
 export const FALL_SAFE_PX = 20;
 export const FALL_DMG_PER_PX = 0.25;
-export const SPAWN_X = [0.15, 0.85]; // WORLD_W 비율
+// 시작 위치: 각 범위(WORLD_W 비율) 안에서 두 탱크의 지면 높이가 가장 비슷한 열을 고른다.
+export const SPAWN_RANGES: [[number, number], [number, number]] = [[0.10, 0.22], [0.78, 0.90]];
+export const SPAWN_PREFERRED = [0.15, 0.85]; // 높이가 비슷하면 이 위치에 가까운 쪽을 고름
+export const SPAWN_MAX_HEIGHT_DIFF = 40;     // 두 시작 지점 높이 차 최대 px (넘으면 지형을 보정)
+export const SPAWN_FLAT_PX = 24;             // 시작 지점 좌우 평탄 구간
+export const SPAWN_BLEND_PX = 24;            // 평탄 구간 바깥으로 이어 붙이는 구간
 
 export const WEAPONS: Record<WeaponId, { name: string; damage: number; radius: number; carve: number; ammo: number }> = {
   basic: { name: '기본탄', damage: 30, radius: 28, carve: 28, ammo: -1 },
