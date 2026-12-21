@@ -1,5 +1,5 @@
 import type * as Phaser from 'phaser';
-import type { BattleScene } from './scenes/BattleScene';
+import type { BattleMode, BattleScene } from './scenes/BattleScene';
 import type { ShotInput } from './logic/types';
 
 declare global {
@@ -9,6 +9,7 @@ declare global {
       state(): ReturnType<BattleScene['getState']> | null;
       fire(input: ShotInput): void;
       skipOverlay(): void;
+      startBattle(mode: BattleMode, seed?: number): void;
     };
   }
 }
@@ -25,5 +26,10 @@ export function registerTestHooks(game: Phaser.Game): void {
     state: () => battle()?.getState() ?? null,
     fire: (input) => battle()?.hookFire(input),
     skipOverlay: () => battle()?.hookSkipOverlay(),
+    startBattle: (mode, seed) => {
+      const active = game.scene.getScenes(true)[0];
+      if (active) active.scene.start('Battle', { mode, seed }); // 같은 씬이면 다시 시작
+      else game.scene.start('Battle', { mode, seed });
+    },
   };
 }

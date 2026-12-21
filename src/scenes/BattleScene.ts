@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import { Match, type ShotResult } from '../logic/match';
+import { chooseAction, type AiAction } from '../logic/ai';
 import { Rng } from '../logic/rng';
 import { TurnTimer } from '../logic/turnTimer';
 import type { PlayerIndex, ShotInput, TankState, TerrainStyle, WeaponId, Winner } from '../logic/types';
@@ -36,6 +37,8 @@ export class BattleScene extends Phaser.Scene {
   private dragging = false;
   private moveDir: -1 | 0 | 1 = 0;
   private lastAngle: [number, number] = [45, 135];
+  private aiRng = new Rng(0);
+  private aiMove: { action: AiAction; left: number } | null = null;
   /** 낙하 애니메이션 중 표시용 y (없으면 실제 y) */
   private displayY: [number | null, number | null] = [null, null];
 
@@ -54,6 +57,8 @@ export class BattleScene extends Phaser.Scene {
     this.lastAngle = [45, 135];
     this.displayY = [null, null];
     this.overlay = undefined;
+    this.aiRng = new Rng(this.seed ^ 0x5bd1e995);
+    this.aiMove = null;
   }
 
   create(): void {
@@ -94,6 +99,16 @@ export class BattleScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     const dt = Math.min(delta / 1000, 0.1);
     if (this.moveDir !== 0 && this.canAct()) this.match.move(this.moveDir, dt);
+    if (this.aiMove) {
+      const step = Math.min(dt, this.aiMove.left);
+      this.match.move(this.aiMove.action.moveDir as -1 | 1, step);
+      this.aiMove.left -= step;
+      if (this.aiMove.left <= 0) {
+        const { action } = this.aiMove;
+        this.aiMove = null;
+        this.aiAimAndFire(action);
+      }
+    }
 
     if (this.timer.tick(dt) && this.phase === 'aiming') {
       this.dragging = false;
@@ -128,14 +143,39 @@ export class BattleScene extends Phaser.Scene {
     this.timer.reset();
     this.aim = null;
     if (!this.match.canFire(this.selected)) this.selected = 'basic';
-    this.hud.setInputEnabled(true);
-    this.hint.setVisible(this.match.turnNumber <= 2);
-    if (this.mode.kind === 'local') this.showOverlay();
-    else this.phase = 'aiming';
+    this.hint.setVisible(this.match.turnNumber <= 2 && this.isHumanTurn());
+    if (this.mode.kind === 'local') {
+      this.hud.setInputEnabled(true);
+      this.showOverlay();
+    } else if (this.isHumanTurn()) {
+      this.hud.setInputEnabled(true);
+      this.phase = 'aiming';
+    } else {
+      this.startAiTurn();
+    }
   }
 
   protected isHumanTurn(): boolean {
-    return true; // AI 모드의 컴퓨터 차례는 Task 9에서
+    return !(this.mode.kind === 'ai' && this.match.current === 1);
+  }
+
+  // ---- 컴퓨터 차례: 생각 → (이동) → 조준 보여주기 → 발사 ----
+  private startAiTurn(): void {
+    if (this.mode.kind !== 'ai') return;
+    const difficulty = this.mode.difficulty;
+    this.phase = 'aiming';
+    this.hud.setInputEnabled(false);
+    this.timer.pause();
+    this.time.delayedCall(800, () => {
+      const action = chooseAction(this.match, difficulty, this.aiRng);
+      if (action.moveDir !== 0 && action.moveSeconds > 0) this.aiMove = { action, left: action.moveSeconds };
+      else this.aiAimAndFire(action);
+    });
+  }
+
+  private aiAimAndFire(action: AiAction): void {
+    this.lastAngle[this.match.current] = action.shot.angleDeg;
+    this.time.delayedCall(500, () => this.fire(action.shot));
   }
 
   private canAct(): boolean {

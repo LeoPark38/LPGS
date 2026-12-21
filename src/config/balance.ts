@@ -35,5 +35,5 @@ export const WEAPONS: Record<WeaponId, { name: string; damage: number; radius: n
 
 export const AI = {
   easy: { angleNoise: 8, powerNoise: 12 },
-  normal: { angleNoise: 3, powerNoise: 5 },
+  normal: { angleNoise: 1.5, powerNoise: 2.5 },
 };

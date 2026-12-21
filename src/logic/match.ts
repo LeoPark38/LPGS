@@ -41,6 +41,28 @@ export function supportY(terrain: Terrain, x: number): number | null {
   return best;
 }
 
+/** 탱크를 dt초 동안 dir 방향으로 움직인 결과 (원본은 바꾸지 않음). 연료·경사·구멍·맵 끝 규칙 적용. */
+export function moveTank(terrain: Terrain, tank: TankState, dir: -1 | 1, dt: number): TankState {
+  const t = { ...tank };
+  if (!t.alive) return t;
+  let left = Math.min(t.fuel, MOVE_SPEED * dt);
+  while (left > 0) {
+    const step = Math.min(1, left);
+    const nx = Math.min(WORLD_W - TANK_RADIUS, Math.max(TANK_RADIUS, t.x + dir * step));
+    if (nx === t.x) break;
+    const surface = supportY(terrain, nx);
+    if (surface === null) break; // 바닥 없는 구멍으로는 걸어가지 않는다
+    const rise = t.y + TANK_RADIUS - surface; // +: 오르막, -: 내리막
+    if (rise > MAX_CLIMB_PX || -rise > MAX_STEP_DROP_PX) break; // 벽은 못 오르고, 낭떠러지로는 안 내려감
+    t.fuel -= Math.abs(nx - t.x);
+    t.x = nx;
+    t.y = surface - TANK_RADIUS;
+    left -= step;
+  }
+  t.fuel = Math.max(0, t.fuel);
+  return t;
+}
+
 /** 한 판의 진행 상태와 규칙 */
 export class Match {
   readonly setup: MatchSetup;
@@ -68,23 +90,8 @@ export class Match {
   }
 
   move(dir: -1 | 1, dt: number): void {
-    const t = this.tanks[this.current];
-    if (!t.alive || this.winner !== null) return;
-    let left = Math.min(t.fuel, MOVE_SPEED * dt);
-    while (left > 0) {
-      const step = Math.min(1, left);
-      const nx = Math.min(WORLD_W - TANK_RADIUS, Math.max(TANK_RADIUS, t.x + dir * step));
-      if (nx === t.x) break;
-      const surface = supportY(this.terrain, nx);
-      if (surface === null) break; // 바닥 없는 구멍으로는 걸어가지 않는다
-      const rise = t.y + TANK_RADIUS - surface; // +: 오르막, -: 내리막
-      if (rise > MAX_CLIMB_PX || -rise > MAX_STEP_DROP_PX) break; // 벽은 못 오르고, 낭떠러지로는 안 내려감
-      t.fuel -= Math.abs(nx - t.x);
-      t.x = nx;
-      t.y = surface - TANK_RADIUS;
-      left -= step;
-    }
-    t.fuel = Math.max(0, t.fuel);
+    if (this.winner !== null) return;
+    this.tanks[this.current] = moveTank(this.terrain, this.tanks[this.current], dir, dt);
   }
 
   computeShot(input: ShotInput): ShotResult {
