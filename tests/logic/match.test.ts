@@ -1,11 +1,11 @@
-import { Match, explosionDamage } from '../../src/logic/match';
+import { Match, explosionDamage, supportY } from '../../src/logic/match';
 import { FALL_SAFE_PX, FUEL_MAX, TANK_RADIUS, WEAPONS } from '../../src/config/balance';
 import type { MatchSetup, PlayerIndex } from '../../src/logic/types';
 import { FLAT_Y, flatten } from './helpers';
 
 const SETUP: MatchSetup = { seed: 2, style: 'hills', firstPlayer: 0 };
 const UP = { weapon: 'basic', angleDeg: 90, power: 30 } as const;
-const OFF_MAP = { weapon: 'basic', angleDeg: 0, power: 100 } as const; // 오른쪽 끝 탱크가 오른쪽으로
+const OFF_MAP = { weapon: 'basic', angleDeg: 20, power: 100 } as const; // 오른쪽 끝 탱크가 오른쪽 맵 밖으로
 
 /** 평평한 지형에 탱크 두 대를 원하는 x에 놓은 Match */
 function flatMatch(x0 = 200, x1 = 1000, first: PlayerIndex = 0): Match {
@@ -177,6 +177,47 @@ test('move does not walk into a bottomless hole', () => {
   for (let y = 0; y <= 720; y += 10) m.terrain.carve({ x: 240, y, r: 20 });
   m.move(1, 10);
   expect(m.tanks[0].x).toBeLessThan(240);
-  expect(m.terrain.surfaceY(m.tanks[0].x)).not.toBeNull();
+  expect(supportY(m.terrain, m.tanks[0].x)).not.toBeNull();
+  expect(m.tanks[0].alive).toBe(true);
+});
+
+/** 열 [x0, x1]의 땅 윗면을 y로 만든다 (아래는 모두 땅) */
+function raise(m: Match, x0: number, x1: number, y: number): void {
+  for (let x = x0; x <= x1; x++) for (let yy = y; yy < 720; yy++) m.terrain.mask[yy * m.terrain.width + x] = 1;
+  m.terrain.version++;
+}
+
+test('move cannot climb a tall wall', () => {
+  const m = flatMatch();
+  raise(m, 220, 240, 284);
+  m.move(1, 1);
+  expect(m.tanks[0].x).toBeLessThan(220);
+  expect(m.tanks[0].y).toBe(FLAT_Y - TANK_RADIUS);
+});
+
+test('move does not walk off a high ledge', () => {
+  const m = flatMatch();
+  raise(m, 150, 250, 500);
+  m.tanks[0].y = 500 - TANK_RADIUS;
+  m.move(1, 2);
+  expect(m.tanks[0].x).toBeLessThanOrEqual(250 + TANK_RADIUS / 2); // 탱크 폭 절반까지는 걸쳐 설 수 있음
+  expect(m.tanks[0].y).toBe(500 - TANK_RADIUS);
+});
+
+test('fire is refused after the match is over', () => {
+  const m = flatMatch(600, 660);
+  m.tanks[1].hp = 1;
+  m.fire({ weapon: 'blast', angleDeg: 90, power: 30 });
+  expect(m.winner).toBe(0);
+  expect(m.canFire('basic')).toBe(false);
+  expect(() => m.fire(UP)).toThrow('match over');
+});
+
+test('tank half on a ledge does not fall out', () => {
+  const m = flatMatch(200, 1000, 1);
+  for (let x = 160; x <= 200; x++) for (let y = 0; y < 720; y++) m.terrain.mask[y * m.terrain.width + x] = 0;
+  m.terrain.version++;
+  m.fire(OFF_MAP);
+  expect(m.tanks[0].fellOut).toBe(false);
   expect(m.tanks[0].alive).toBe(true);
 });

@@ -3,7 +3,8 @@ import { Terrain } from './terrain';
 import { simulateShot } from './physics';
 import type { Carve, MatchSetup, PlayerIndex, ShotInput, TankState, Vec, WeaponId, Winner } from './types';
 import {
-  FALL_DMG_PER_PX, FALL_SAFE_PX, FUEL_MAX, MAX_HP, MOVE_SPEED, TANK_RADIUS, WEAPONS, WIND_MAX, WORLD_W,
+  FALL_DMG_PER_PX, FALL_SAFE_PX, FUEL_MAX, MAX_CLIMB_PX, MAX_HP, MAX_STEP_DROP_PX, MOVE_SPEED, TANK_RADIUS, WEAPONS,
+  WIND_MAX, WORLD_W,
 } from '../config/balance';
 
 export interface ShotResult {
@@ -27,6 +28,19 @@ export function explosionDamage(t: TankState, impact: Vec, weapon: WeaponId, dir
   return d < reach ? Math.round(w.damage * (1 - d / reach)) : 0;
 }
 
+/**
+ * 탱크가 x에 있을 때 딛는 지면 y: 탱크 아래 가운데 절반 폭의 열 중 가장 높은 지면.
+ * 모든 열에 땅이 없으면 null (낙사).
+ */
+export function supportY(terrain: Terrain, x: number): number | null {
+  let best: number | null = null;
+  for (let cx = Math.round(x - TANK_RADIUS / 2); cx <= Math.round(x + TANK_RADIUS / 2); cx++) {
+    const s = terrain.surfaceY(cx);
+    if (s !== null && (best === null || s < best)) best = s;
+  }
+  return best;
+}
+
 /** 한 판의 진행 상태와 규칙 */
 export class Match {
   readonly setup: MatchSetup;
@@ -48,6 +62,7 @@ export class Match {
   }
 
   canFire(weapon: WeaponId): boolean {
+    if (this.winner !== null) return false;
     const ammo = this.tanks[this.current].ammo[weapon];
     return ammo === -1 || ammo > 0;
   }
@@ -60,8 +75,10 @@ export class Match {
       const step = Math.min(1, left);
       const nx = Math.min(WORLD_W - TANK_RADIUS, Math.max(TANK_RADIUS, t.x + dir * step));
       if (nx === t.x) break;
-      const surface = this.terrain.surfaceY(nx);
+      const surface = supportY(this.terrain, nx);
       if (surface === null) break; // 바닥 없는 구멍으로는 걸어가지 않는다
+      const rise = t.y + TANK_RADIUS - surface; // +: 오르막, -: 내리막
+      if (rise > MAX_CLIMB_PX || -rise > MAX_STEP_DROP_PX) break; // 벽은 못 오르고, 낭떠러지로는 안 내려감
       t.fuel -= Math.abs(nx - t.x);
       t.x = nx;
       t.y = surface - TANK_RADIUS;
@@ -93,7 +110,7 @@ export class Match {
 
     for (const t of tanks) {
       if (!t.alive) continue;
-      const surface = terrain.surfaceY(t.x);
+      const surface = supportY(terrain, t.x);
       if (surface === null) { t.fellOut = true; continue; }
       const fall = surface - TANK_RADIUS - t.y;
       if (fall > 0) {
@@ -121,6 +138,7 @@ export class Match {
   }
 
   fire(input: ShotInput): ShotResult {
+    if (this.winner !== null) throw new Error('match over');
     if (!this.canFire(input.weapon)) throw new Error('no ammo');
     const result = this.computeShot(input);
     this.applyShot(result);

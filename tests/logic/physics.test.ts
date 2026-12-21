@@ -40,3 +40,13 @@ test('path starts at the muzzle and ends at the impact', () => {
   expect(tr.path.length).toBeGreaterThan(10);
   expect(tr.path[tr.path.length - 1]).toEqual(tr.impact);
 });
+
+test('fast shell does not tunnel through a thin wall', () => {
+  const t = makeFlat();
+  for (let x = 600; x <= 603; x++) for (let y = 300; y < 600; y++) t.mask[y * t.width + x] = 1;
+  const tr = simulateShot(t, tanks, tanks[0], { weapon: 'basic', angleDeg: 20, power: 100 }, 0);
+  expect(tr.impact).not.toBeNull();
+  expect(tr.impact!.x).toBeGreaterThanOrEqual(595);
+  expect(tr.impact!.x).toBeLessThanOrEqual(605);
+});
+
