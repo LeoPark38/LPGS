@@ -10,7 +10,7 @@ export const MENU = {
   invite: { x: 740, y: 510 },
   retry: { x: 540, y: 480 },
   home: { x: 740, y: 480 },
-  resume: { x: 640, y: 250 },
+  resume: { x: 640, y: 262 },
   createRoom: { x: 540, y: 400 },
   enterCode: { x: 740, y: 400 },
   share: { x: 640, y: 470 },

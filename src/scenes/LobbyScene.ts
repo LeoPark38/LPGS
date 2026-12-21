@@ -160,7 +160,8 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
       if (navigator.share) { await navigator.share({ text }); return; }
       await navigator.clipboard.writeText(text);
       toast(this, WORLD_W / 2, WORLD_H - 60, '복사했어요');
-    } catch {
+    } catch (e) {
+      if ((e as Error)?.name === 'AbortError') return; // 공유 창을 그냥 닫은 것
       toast(this, WORLD_W / 2, WORLD_H - 60, '코드를 직접 알려 주세요');
     }
   }
@@ -180,6 +181,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
   }
 
   private showError(): void {
+    if (this.leaving || !this.sys.isActive()) return; // 이미 다른 화면으로 떠남
     this.cleanup = null;
     this.show('error', [
       this.label('인터넷 연결을 확인해 주세요'),

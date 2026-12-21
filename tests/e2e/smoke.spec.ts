@@ -148,3 +148,17 @@ test('the screen says whose turn it is', async ({ page }) => {
   const ai = (await state(page))!;
   expect(ai.turnLabel).toBe(ai.current === 0 ? '내 차례' : '컴퓨터 차례');
 });
+
+test('a finger that lands elsewhere and lifts over a button does not press it', async ({ page }) => {
+  await openTitle(page);
+  await page.evaluate(() => window.__BOOM__!.showResult(0, { kind: 'local' }));
+  await page.waitForFunction(() => window.__BOOM__!.scene() === 'Result');
+  await page.mouse.move(100, 100);
+  await page.mouse.down(); // 결과 화면이 뜰 때 이미 화면을 누르고 있던 손가락
+  await page.mouse.move(MENU.home.x, MENU.home.y, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.__BOOM__!.scene())).toBe('Result');
+  await click(page, MENU.home); // 제대로 누르면 동작
+  await page.waitForFunction(() => window.__BOOM__!.scene() === 'Title');
+});

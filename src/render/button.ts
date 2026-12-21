@@ -13,9 +13,16 @@ export function addButton(
   }).setOrigin(0.5);
   const c = scene.add.container(x, y, [bg, text]) as MenuButton;
   c.setSize(w, h).setInteractive({ useHandCursor: true });
-  c.on('pointerover', () => bg.setFillStyle(0x444444, 0.9));
-  c.on('pointerout', () => bg.setFillStyle(COLORS.ui, 0.85));
-  c.on('pointerup', onClick);
+  // 버튼 위에서 눌렀다가 버튼 위에서 뗐을 때만 동작 (다른 곳을 누른 손가락이 지나가며 떼는 것은 무시)
+  let pressed = false;
+  c.on('pointerdown', () => { pressed = true; bg.setFillStyle(0x444444, 0.9); });
+  c.on('pointerout', () => { pressed = false; bg.setFillStyle(COLORS.ui, 0.85); });
+  c.on('pointerup', () => {
+    bg.setFillStyle(COLORS.ui, 0.85);
+    if (!pressed) return;
+    pressed = false;
+    onClick();
+  });
   c.setLabel = (s: string) => { text.setText(s); };
   return c;
 }

@@ -67,7 +67,7 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
       const meta = (await get(ref(o.db, `rooms/${session.roomId}/meta`))).val();
       const live = meta && !meta.result && (meta.status === 'playing' || meta.players?.[1]);
       if (!live) { clearSession(); return; }
-      if (!this.scene.isActive()) return;
+      if (!this.scene.isActive() || this.resumeShown) return; // 화면을 떠났거나 이미 표시됨
       addButton(this, MENU.resume.x, MENU.resume.y, '▶ 대전 이어하기', () => {
         this.scene.start('Battle', { mode: { kind: 'online', ...session } });
       }, 320);
