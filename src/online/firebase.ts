@@ -11,6 +11,12 @@ export function useEmulator(): boolean {
   return import.meta.env.VITE_USE_EMULATOR === '1';
 }
 
+/** 온라인 대전을 쓸 수 있는지: 에뮬레이터 모드이거나 .env 에 Firebase 설정이 있을 때 */
+export function onlineConfigured(): boolean {
+  const env = import.meta.env;
+  return useEmulator() || !!(env.VITE_FIREBASE_API_KEY && env.VITE_FIREBASE_DATABASE_URL && env.VITE_FIREBASE_PROJECT_ID);
+}
+
 /** .env 값으로 만든 Firebase 설정. 에뮬레이터 모드면 가짜 데모 프로젝트. */
 export function onlineConfig(): FirebaseOptions {
   const env = import.meta.env;

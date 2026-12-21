@@ -202,3 +202,11 @@ test('exit works while offline', async ({ browser }) => {
   await click(a, { x: 540, y: 410 });
   await a.waitForFunction(() => window.__BOOM__!.scene() === 'Title', null, { timeout: 5_000 });
 });
+
+test('back button in the lobby goes to the title', async ({ browser }) => {
+  const p = await player(browser);
+  await click(p, MENU.online);
+  await p.waitForFunction(() => window.__BOOM__!.scene() === 'Lobby');
+  await p.evaluate(() => window.__BOOM__!.back());
+  await p.waitForFunction(() => window.__BOOM__!.scene() === 'Title');
+});

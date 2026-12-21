@@ -1,7 +1,8 @@
 import * as Phaser from 'phaser';
-import { addButton, type MenuButton } from '../render/button';
+import { addButton, toast, type MenuButton } from '../render/button';
 import { sfx } from '../audio/sfx';
 import { clearSession, loadSession } from '../online/session';
+import { onlineConfigured } from '../online/firebase';
 import { exitApp, type BackHandler } from '../platform/back';
 import { MENU } from './layout';
 import { COLORS, FONT } from '../config/assets';
@@ -37,13 +38,18 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
       addButton(this, MENU.normal.x, MENU.normal.y, '보통', () => this.start({ kind: 'ai', difficulty: 'normal' }), 180),
     ];
 
-    addButton(this, MENU.online.x, MENU.online.y, 'vs 온라인', () => this.scene.start('Lobby', { kind: 'quick' }));
+    // 서버 설정(.env.local)이 없는 빌드에서는 온라인을 막고 안내만 한다
+    const openLobby = (kind: 'quick' | 'invite') => {
+      if (onlineConfigured()) this.scene.start('Lobby', { kind });
+      else toast(this, WORLD_W / 2, WORLD_H - 60, '온라인 대전은 아직 준비 중이에요');
+    };
+    addButton(this, MENU.online.x, MENU.online.y, 'vs 온라인', () => openLobby('quick'));
 
     // vs 친구 → 같은 줄에 [같은 폰으로][초대코드로]
     const friend = addButton(this, MENU.friend.x, MENU.friend.y, 'vs 친구', () => { friend.setVisible(false); friendSub.forEach((b) => b.setVisible(true)); });
     const friendSub = [
       addButton(this, MENU.localPlay.x, MENU.localPlay.y, '같은 폰으로', () => this.start({ kind: 'local' }), 180),
-      addButton(this, MENU.invite.x, MENU.invite.y, '초대코드로', () => this.scene.start('Lobby', { kind: 'invite' }), 180),
+      addButton(this, MENU.invite.x, MENU.invite.y, '초대코드로', () => openLobby('invite'), 180),
     ];
     [...aiSub, ...friendSub].forEach((b: MenuButton) => b.setVisible(false));
 
@@ -60,7 +66,7 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
   /** 진행 중인 온라인 대전이 있으면 [대전 이어하기]를 보여 준다 (저장된 대전이 있을 때만 서버에 묻는다) */
   private async offerResume(): Promise<void> {
     const session = loadSession();
-    if (!session) return;
+    if (!session || !onlineConfigured()) return;
     try {
       const [{ connectOnline }, { get, ref }] = await Promise.all([import('../online/firebase'), import('firebase/database')]);
       const o = await connectOnline();
