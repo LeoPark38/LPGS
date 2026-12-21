@@ -19,3 +19,9 @@ export function makeTank(id: PlayerIndex, x: number, y = FLAT_Y - TANK_RADIUS): 
     alive: true, fellOut: false,
   };
 }
+
+/** 기존 지형을 그 자리에서 평평하게 만든다 (y >= FLAT_Y 가 땅). */
+export function flatten(t: Terrain): void {
+  for (let y = 0; y < t.height; y++) t.mask.fill(y >= FLAT_Y ? 1 : 0, y * t.width, (y + 1) * t.width);
+  t.version++;
+}

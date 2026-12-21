@@ -29,6 +29,15 @@ export class Terrain {
     return t;
   }
 
+  /** 같은 모양의 독립된 복사본 (결과 미리 계산용) */
+  clone(): Terrain {
+    const t = new Terrain(this.width, this.height);
+    t.mask.set(this.mask);
+    t.spawnX = [...this.spawnX];
+    t.version = this.version;
+    return t;
+  }
+
   isSolid(x: number, y: number): boolean {
     const ix = Math.floor(x), iy = Math.floor(y);
     if (ix < 0 || ix >= this.width || iy < 0 || iy >= this.height) return false;
