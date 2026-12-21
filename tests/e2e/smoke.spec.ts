@@ -77,23 +77,30 @@ test('tapping the turn overlay near the tank does not fire', async ({ page }) =>
   expect(after.turnNumber).toBe(s.turnNumber);
 });
 
-test('a quick tap near the tank does not fire', async ({ page }) => {
+test('touching the screen sets the angle without firing', async ({ page }) => {
   const s = await localBattle(page);
   await page.mouse.click(640, 200); // 덮개 닫기
   const t = s.tanks[s.current];
-  await page.mouse.click(t.x + 40, t.y - 40);
+  await page.mouse.move(t.x + 100, t.y - 100);
+  await page.mouse.down();
+  await page.mouse.move(t.x, t.y - 150, { steps: 4 }); // 끌면 포신이 따라 돈다
+  await page.mouse.up();
   await page.waitForTimeout(300);
-  expect((await state(page))!.phase).toBe('aiming');
+  const after = (await state(page))!;
+  expect(after.phase).toBe('aiming');
+  expect(after.turnNumber).toBe(s.turnNumber);
+  expect(after.angle).toBeCloseTo(90, 0);
 });
 
-test('a real drag from the tank fires', async ({ page }) => {
-  const s = await localBattle(page);
+test('holding the fire button charges power and releasing fires', async ({ page }) => {
+  await localBattle(page);
   await page.mouse.click(640, 200);
-  const t = s.tanks[s.current];
-  const dir = s.current === 0 ? 1 : -1;
-  await page.mouse.move(t.x, t.y);
+  await page.mouse.move(MENU.fire.x, MENU.fire.y);
   await page.mouse.down();
-  await page.mouse.move(t.x + dir * 90, t.y - 110, { steps: 5 });
+  await page.waitForTimeout(600);
+  const charging = (await state(page))!;
+  expect(charging.phase).toBe('aiming');
+  expect(charging.power).toBeGreaterThan(5);
   await page.mouse.up();
   await page.waitForTimeout(100);
   expect((await state(page))!.phase).toBe('flying');

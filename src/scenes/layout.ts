@@ -16,4 +16,5 @@ export const MENU = {
   share: { x: 640, y: 470 },
   join: { x: 640, y: 470 },
   lobbyCancel: { x: 640, y: 600 },
+  fire: { x: 1196, y: 670 },        // 대전 화면 [발사] 버튼
 };

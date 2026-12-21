@@ -8,14 +8,14 @@ import type { PlayerIndex, ShotInput, TankState, TerrainStyle, Vec, WeaponId, Wi
 import type { OnlineBattle } from '../online/onlineBattle';
 import type { TurnRecord } from '../online/protocol';
 import { clearSession } from '../online/session';
-import { dragToShot } from '../input/aim';
+import { gaugePower, pointerToAngle } from '../input/aim';
 import { sfx } from '../audio/sfx';
 import { TerrainView } from '../render/terrainView';
 import { TankView } from '../render/tankView';
 import { Hud } from '../render/hud';
 import { addButton } from '../render/button';
 import { COLORS, FONT } from '../config/assets';
-import { ONLINE, SIM_DT, TAP_CANCEL_PX, TURN_SECONDS, WEAPONS, WORLD_H, WORLD_W } from '../config/balance';
+import { ONLINE, SIM_DT, TURN_SECONDS, WEAPONS, WORLD_H, WORLD_W } from '../config/balance';
 import { devOverrides } from '../config/devOverrides';
 
 export type BattleMode =
@@ -26,7 +26,7 @@ export type BattleMode =
 type Phase = 'loading' | 'overlay' | 'aiming' | 'waiting' | 'flying' | 'over';
 type Protocol = typeof import('../online/protocol');
 
-const AIM_GRAB_RADIUS = 120;
+const AIM_LINE_MIN = 40, AIM_LINE_MAX = 150; // 포신 방향 점선 길이 (힘이 찰수록 길어짐)
 const STYLES: TerrainStyle[] = ['hills', 'valley', 'mountain'];
 const OPPONENT_MOVE_MS = 400;
 const SERVER_RESULT_WAIT_MS = 3000;
@@ -48,9 +48,10 @@ export class BattleScene extends Phaser.Scene {
 
   private phase: Phase = 'aiming';
   private selected: WeaponId = 'basic';
-  private aim: { angleDeg: number; power: number } | null = null;
-  private dragging = false;
-  private pressAt = { x: 0, y: 0 };
+  /** 화면을 누르고 움직여 각도를 맞추는 중 */
+  private aiming = false;
+  /** [발사]를 누르고 있는 동안: 누르기 시작한 시각(ms) */
+  private chargeStart: number | null = null;
   private moveDir: -1 | 0 | 1 = 0;
   private lastAngle: [number, number] = [45, 135];
   private aiRng = new Rng(0);
@@ -78,8 +79,8 @@ export class BattleScene extends Phaser.Scene {
     this.match = null;
     this.phase = 'aiming';
     this.selected = 'basic';
-    this.aim = null;
-    this.dragging = false;
+    this.aiming = false;
+    this.chargeStart = null;
     this.moveDir = 0;
     this.lastAngle = [45, 135];
     this.displayPos = [null, null];
@@ -124,19 +125,21 @@ export class BattleScene extends Phaser.Scene {
     this.tankViews = [new TankView(this, 0), new TankView(this, 1)];
     this.aimLine = this.add.graphics();
     this.shell = this.add.graphics();
-    this.hint = this.add.text(WORLD_W / 2, 100, '탱크 주변을 끌어서 조준하고, 손을 떼면 발사!', textStyle(20)).setOrigin(0.5);
+    this.hint = this.add.text(WORLD_W / 2, 100, '화면을 터치해 각도를 맞추고, [발사]를 누르고 있다가 떼세요!', textStyle(20)).setOrigin(0.5);
     this.banner = this.add.text(WORLD_W / 2, 140, '', textStyle(24, '#ffd93d')).setOrigin(0.5).setVisible(false);
 
     this.hud = new Hud(this, this.playerNames(), {
       onWeapon: (w) => { this.selected = w; },
       onMoveStart: (dir) => { if (this.canAct()) this.moveDir = dir; },
       onMoveEnd: () => { this.moveDir = 0; },
+      onFireDown: () => { if (this.canAct()) { this.moveDir = 0; this.chargeStart = this.time.now; } },
     });
     addButton(this, 410, 40, '나가기', () => this.confirmExit(), 100, 40);
 
     this.input.on('pointerdown', this.onPointerDown, this);
     this.input.on('pointermove', this.onPointerMove, this);
     this.input.on('pointerup', this.onPointerUp, this);
+    this.input.on('pointerupoutside', this.onPointerUp, this); // 화면 밖에서 손을 떼도 발사·조준 종료
 
     if (this.mode.kind !== 'online') {
       // 로컬 대전만: 앱이 백그라운드로 가면 턴 시간을 멈춘다 (온라인은 상대가 있으니 멈추지 않음)
@@ -167,8 +170,8 @@ export class BattleScene extends Phaser.Scene {
 
     if (this.mode.kind === 'online') this.updateOnlineClock();
     else if (this.timer.tick(dt) && this.phase === 'aiming') {
-      this.dragging = false;
-      this.aim = null;
+      this.aiming = false;
+      this.chargeStart = null;
       m.skipTurn();
       this.startTurn();
     }
@@ -182,6 +185,7 @@ export class BattleScene extends Phaser.Scene {
     return {
       current: m.current, hp: [m.tanks[0].hp, m.tanks[1].hp] as [number, number], winner: m.winner, turnNumber: m.turnNumber,
       phase: this.phase, remaining: this.timer.remaining, selected: this.selected,
+      angle: this.lastAngle[m.current], power: this.chargePower(),
       tanks: m.tanks.map((t) => ({ x: t.x, y: t.y, fuel: t.fuel, ammo: { ...t.ammo } })),
       me: this.mode.kind === 'online' ? this.mode.me : null,
       opponentOnline: this.online ? this.online.opponentOfflineMs() === null : null,
@@ -202,7 +206,8 @@ export class BattleScene extends Phaser.Scene {
   protected startTurn(): void {
     const m = this.match!;
     this.timer.reset();
-    this.aim = null;
+    this.aiming = false;
+    this.chargeStart = null;
     this.selected = 'basic'; // 같은 폰 대전에서 앞 사람이 고른 포탄이 넘어가지 않게
     this.hint.setVisible(m.turnNumber <= 2 && this.isHumanTurn());
     if (this.mode.kind === 'online') {
@@ -251,8 +256,8 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private lockInput(): void {
-    this.dragging = false;
-    this.aim = null;
+    this.aiming = false;
+    this.chargeStart = null;
     this.moveDir = 0;
     this.hint.setVisible(false);
     this.hud.setInputEnabled(false);
@@ -512,32 +517,33 @@ export class BattleScene extends Phaser.Scene {
     this.scene.start('Title');
   }
 
-  // ---- 입력 ----
+  // ---- 입력: 화면을 누르고 움직이면 각도, [발사]를 누르고 있다가 떼면 발사 ----
   private onPointerDown(p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]): void {
     sfx.unlock();
-    if (!this.canAct() || over.some((o) => this.hud.isHudObject(o))) return;
-    const t = this.match!.tanks[this.match!.current];
-    if (Math.hypot(p.worldX - t.x, p.worldY - t.y) > AIM_GRAB_RADIUS) return;
-    this.dragging = true;
-    this.pressAt = { x: p.worldX, y: p.worldY };
+    if (!this.canAct() || over.length > 0) return; // 버튼·덮개 위는 각도 조절이 아님
+    this.aiming = true;
     this.onPointerMove(p);
   }
 
   private onPointerMove(p: Phaser.Input.Pointer): void {
-    if (!this.dragging || !this.canAct()) return;
-    const t = this.match!.tanks[this.match!.current];
-    this.aim = dragToShot(p.worldX - t.x, p.worldY - t.y);
-    if (this.aim) this.lastAngle[this.match!.current] = this.aim.angleDeg;
+    if (!this.aiming || !this.canAct()) return;
+    const m = this.match!;
+    const t = m.tanks[m.current];
+    this.lastAngle[m.current] = pointerToAngle(p.worldX - t.x, p.worldY - t.y);
   }
 
-  private onPointerUp(p: Phaser.Input.Pointer): void {
+  private onPointerUp(): void {
     this.moveDir = 0;
-    if (!this.dragging) return;
-    this.dragging = false;
-    const aim = this.aim;
-    this.aim = null;
-    const tapped = Math.hypot(p.worldX - this.pressAt.x, p.worldY - this.pressAt.y) < TAP_CANCEL_PX;
-    if (aim && !tapped && this.canAct()) this.fire({ weapon: this.selected, ...aim });
+    this.aiming = false;
+    if (this.chargeStart === null) return;
+    const power = this.chargePower()!;
+    this.chargeStart = null;
+    if (this.canAct()) this.fire({ weapon: this.selected, angleDeg: this.lastAngle[this.match!.current], power });
+  }
+
+  /** [발사]를 누르고 있는 동안의 힘 (안 누르고 있으면 null) */
+  private chargePower(): number | null {
+    return this.chargeStart === null ? null : gaugePower((this.time.now - this.chargeStart) / 1000);
   }
 
   // ---- 같은 폰 차례 덮개 ----
@@ -569,15 +575,20 @@ export class BattleScene extends Phaser.Scene {
       this.tankViews[i].sync(shown, this.lastAngle[i]);
     });
     this.aimLine.clear();
-    if (this.aim && this.dragging) {
+    const myTurn = this.canAct();
+    const power = this.chargePower();
+    if (myTurn) {
       const t = m.tanks[m.current];
-      const rad = Phaser.Math.DegToRad(this.aim.angleDeg);
-      const len = 30 + this.aim.power * 1.2;
+      const rad = Phaser.Math.DegToRad(this.lastAngle[m.current]);
+      const len = AIM_LINE_MIN + ((power ?? 0) / 100) * (AIM_LINE_MAX - AIM_LINE_MIN);
       for (let d = 30; d < len; d += 12) {
         this.aimLine.fillStyle(0xffffff, 0.9).fillCircle(t.x + Math.cos(rad) * d, t.y - Math.sin(rad) * d, 3);
       }
     }
-    this.hud.update({ match: m, remaining: this.timer.remaining, selected: this.selected, aim: this.aim });
+    this.hud.update({
+      match: m, remaining: this.timer.remaining, selected: this.selected,
+      angleDeg: myTurn ? this.lastAngle[m.current] : null, power,
+    });
   }
 
   private drawShell(path: Vec[], i: number): void {

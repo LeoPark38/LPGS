@@ -17,8 +17,7 @@ export const MAX_CLIMB_PX = 6;       // 이동 중 1px 옆으로 갈 때 오를 
 export const MAX_STEP_DROP_PX = 20;  // 이동 중 1px 옆으로 갈 때 내려갈 수 있는 최대 높이 (넘으면 멈춤)
 export const TURN_SECONDS = 30;
 export const MIN_POWER = 5;
-export const MAX_DRAG_PX = 200;      // 이 길이만큼 드래그하면 power 100
-export const TAP_CANCEL_PX = 12;     // 누른 곳에서 이만큼도 안 움직이고 떼면 발사하지 않음(탭)
+export const GAUGE_CYCLE_SEC = 1.6;  // [발사]를 누르고 있을 때 힘 게이지가 최소→최대까지 차는 시간 (이후 다시 줄어듦)
 export const FALL_SAFE_PX = 20;
 export const FALL_DMG_PER_PX = 0.25;
 // 시작 위치: 각 범위(WORLD_W 비율) 안에서 두 탱크의 지면 높이가 가장 비슷한 열을 고른다.
