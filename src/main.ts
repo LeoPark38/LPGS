@@ -3,6 +3,7 @@ import { WORLD_W, WORLD_H } from './config/balance';
 import { COLORS } from './config/assets';
 import { BattleScene } from './scenes/BattleScene';
 import { ResultScene } from './scenes/ResultScene';
+import { TitleScene } from './scenes/TitleScene';
 import { registerTestHooks } from './testHooks';
 
 const game = new Phaser.Game({
@@ -12,7 +13,7 @@ const game = new Phaser.Game({
   height: WORLD_H,
   backgroundColor: COLORS.sky[0],
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-  scene: [BattleScene, ResultScene], // Task 10에서 Title이 첫 씬이 된다
+  scene: [TitleScene, BattleScene, ResultScene],
 });
 
 registerTestHooks(game);

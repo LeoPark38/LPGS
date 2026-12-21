@@ -1,0 +1,53 @@
+import * as Phaser from 'phaser';
+import { addButton, toast, type MenuButton } from '../render/button';
+import { sfx } from '../audio/sfx';
+import { MENU } from './layout';
+import { COLORS, FONT } from '../config/assets';
+import { WORLD_H, WORLD_W } from '../config/balance';
+
+/** 타이틀 + 메인 메뉴: vs 컴퓨터 / vs 온라인 / vs 친구 */
+export class TitleScene extends Phaser.Scene {
+  constructor() {
+    super('Title');
+  }
+
+  create(): void {
+    this.add.graphics()
+      .fillGradientStyle(COLORS.sky[0], COLORS.sky[0], COLORS.sky[1], COLORS.sky[1], 1)
+      .fillRect(0, 0, WORLD_W, WORLD_H);
+    this.add.text(WORLD_W / 2, 170, 'BoomCrash', {
+      fontFamily: FONT, fontSize: '96px', fontStyle: 'bold', color: '#ffd93d', stroke: '#000000', strokeThickness: 10,
+    }).setOrigin(0.5);
+
+    const comingSoon = () => toast(this, WORLD_W / 2, WORLD_H - 60, '준비 중입니다');
+
+    // vs 컴퓨터 → 같은 줄에 [쉬움][보통]
+    const ai = addButton(this, MENU.ai.x, MENU.ai.y, 'vs 컴퓨터', () => { ai.setVisible(false); aiSub.forEach((b) => b.setVisible(true)); });
+    const aiSub = [
+      addButton(this, MENU.easy.x, MENU.easy.y, '쉬움', () => this.start({ kind: 'ai', difficulty: 'easy' }), 180),
+      addButton(this, MENU.normal.x, MENU.normal.y, '보통', () => this.start({ kind: 'ai', difficulty: 'normal' }), 180),
+    ];
+
+    addButton(this, MENU.online.x, MENU.online.y, 'vs 온라인', comingSoon);
+
+    // vs 친구 → 같은 줄에 [같은 폰으로][초대코드로]
+    const friend = addButton(this, MENU.friend.x, MENU.friend.y, 'vs 친구', () => { friend.setVisible(false); friendSub.forEach((b) => b.setVisible(true)); });
+    const friendSub = [
+      addButton(this, MENU.localPlay.x, MENU.localPlay.y, '같은 폰으로', () => this.start({ kind: 'local' }), 180),
+      addButton(this, MENU.invite.x, MENU.invite.y, '초대코드로', comingSoon, 180),
+    ];
+    [...aiSub, ...friendSub].forEach((b: MenuButton) => b.setVisible(false));
+
+    const soundLabel = () => (sfx.muted ? '🔇 소리 꺼짐' : '🔊 소리 켜짐');
+    const sound = addButton(this, MENU.sound.x, MENU.sound.y, soundLabel(), () => {
+      sfx.setMuted(!sfx.muted);
+      sound.setLabel(soundLabel());
+    }, 180, 52);
+
+    this.input.on('pointerdown', () => sfx.unlock());
+  }
+
+  private start(mode: import('./BattleScene').BattleMode): void {
+    this.scene.start('Battle', { mode });
+  }
+}

@@ -1,10 +1,12 @@
 import * as Phaser from 'phaser';
 import type { Winner } from '../logic/types';
 import type { BattleMode } from './BattleScene';
-import { COLORS, FONT } from '../config/assets';
+import { addButton } from '../render/button';
+import { MENU } from './layout';
+import { FONT } from '../config/assets';
 import { WORLD_H, WORLD_W } from '../config/balance';
 
-/** 임시 결과 화면 (Task 10에서 버튼 추가) */
+/** 결과 화면: 다시하기(같은 모드, 새 맵) / 메인으로 */
 export class ResultScene extends Phaser.Scene {
   private winner: Winner = null;
   private mode: BattleMode = { kind: 'local' };
@@ -19,9 +21,12 @@ export class ResultScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.add.text(WORLD_W / 2, WORLD_H / 2, resultText(this.winner, this.mode), {
-      fontFamily: FONT, fontSize: '56px', color: COLORS.uiText, stroke: '#000000', strokeThickness: 6,
+    this.add.rectangle(WORLD_W / 2, WORLD_H / 2, WORLD_W, WORLD_H, 0x000000, 0.55);
+    this.add.text(WORLD_W / 2, 300, resultText(this.winner, this.mode), {
+      fontFamily: FONT, fontSize: '64px', fontStyle: 'bold', color: '#ffd93d', stroke: '#000000', strokeThickness: 8,
     }).setOrigin(0.5);
+    addButton(this, MENU.retry.x, MENU.retry.y, '다시하기', () => this.scene.start('Battle', { mode: this.mode }), 180);
+    addButton(this, MENU.home.x, MENU.home.y, '메인으로', () => this.scene.start('Title'), 180);
   }
 }
 
