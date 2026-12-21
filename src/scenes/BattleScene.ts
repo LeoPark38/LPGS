@@ -10,7 +10,7 @@ import { TerrainView } from '../render/terrainView';
 import { TankView } from '../render/tankView';
 import { Hud } from '../render/hud';
 import { COLORS, FONT } from '../config/assets';
-import { SIM_DT, TURN_SECONDS, WEAPONS, WORLD_H, WORLD_W } from '../config/balance';
+import { SIM_DT, TAP_CANCEL_PX, TURN_SECONDS, WEAPONS, WORLD_H, WORLD_W } from '../config/balance';
 
 export type BattleMode = { kind: 'local' } | { kind: 'ai'; difficulty: 'easy' | 'normal' };
 type Phase = 'overlay' | 'aiming' | 'flying' | 'over';
@@ -35,6 +35,7 @@ export class BattleScene extends Phaser.Scene {
   private selected: WeaponId = 'basic';
   private aim: { angleDeg: number; power: number } | null = null;
   private dragging = false;
+  private pressAt = { x: 0, y: 0 };
   private moveDir: -1 | 0 | 1 = 0;
   private lastAngle: [number, number] = [45, 135];
   private aiRng = new Rng(0);
@@ -124,7 +125,7 @@ export class BattleScene extends Phaser.Scene {
     const m = this.match;
     return {
       current: m.current, hp: [m.tanks[0].hp, m.tanks[1].hp] as [number, number], winner: m.winner, turnNumber: m.turnNumber,
-      phase: this.phase, remaining: this.timer.remaining,
+      phase: this.phase, remaining: this.timer.remaining, selected: this.selected,
       tanks: m.tanks.map((t) => ({ x: t.x, y: t.y, fuel: t.fuel, ammo: { ...t.ammo } })),
     };
   }
@@ -142,7 +143,7 @@ export class BattleScene extends Phaser.Scene {
   protected startTurn(): void {
     this.timer.reset();
     this.aim = null;
-    if (!this.match.canFire(this.selected)) this.selected = 'basic';
+    this.selected = 'basic'; // 같은 폰 대전에서 앞 사람이 고른 포탄이 넘어가지 않게
     this.hint.setVisible(this.match.turnNumber <= 2 && this.isHumanTurn());
     if (this.mode.kind === 'local') {
       this.hud.setInputEnabled(true);
@@ -247,6 +248,7 @@ export class BattleScene extends Phaser.Scene {
     const t = this.match.tanks[this.match.current];
     if (Math.hypot(p.worldX - t.x, p.worldY - t.y) > AIM_GRAB_RADIUS) return;
     this.dragging = true;
+    this.pressAt = { x: p.worldX, y: p.worldY };
     this.onPointerMove(p);
   }
 
@@ -257,13 +259,14 @@ export class BattleScene extends Phaser.Scene {
     if (this.aim) this.lastAngle[this.match.current] = this.aim.angleDeg;
   }
 
-  private onPointerUp(): void {
+  private onPointerUp(p: Phaser.Input.Pointer): void {
     this.moveDir = 0;
     if (!this.dragging) return;
     this.dragging = false;
     const aim = this.aim;
     this.aim = null;
-    if (aim && this.canAct()) this.fire({ weapon: this.selected, ...aim });
+    const tapped = Math.hypot(p.worldX - this.pressAt.x, p.worldY - this.pressAt.y) < TAP_CANCEL_PX;
+    if (aim && !tapped && this.canAct()) this.fire({ weapon: this.selected, ...aim });
   }
 
   // ---- 같은 폰 차례 덮개 ----
@@ -276,7 +279,8 @@ export class BattleScene extends Phaser.Scene {
       fontFamily: FONT, fontSize: '40px', color: COLORS.uiText, align: 'center', stroke: '#000000', strokeThickness: 4,
     }).setOrigin(0.5);
     this.overlay = this.add.container(0, 0, [bg, label]);
-    bg.once('pointerdown', () => this.hideOverlay());
+    // 손을 뗄 때 닫는다: 누르는 순간 닫으면 같은 터치가 조준·발사로 이어진다
+    bg.once('pointerup', () => this.hideOverlay());
   }
 
   private hideOverlay(): void {

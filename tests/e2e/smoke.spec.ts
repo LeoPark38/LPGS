@@ -57,3 +57,54 @@ test('result screen: retry starts a new battle and home returns to Title', async
   await click(page, MENU.home);
   await page.waitForFunction(() => window.__BOOM__!.scene() === 'Title');
 });
+
+// ---- 실제 마우스 조작으로 확인 (테스트 훅으로 발사하지 않음) ----
+async function localBattle(page: Page) {
+  await openTitle(page);
+  await page.evaluate(() => window.__BOOM__!.startBattle({ kind: 'local' }, 1234));
+  await page.waitForFunction(() => window.__BOOM__!.state()?.phase === 'overlay');
+  return (await state(page))!;
+}
+
+test('tapping the turn overlay near the tank does not fire', async ({ page }) => {
+  const s = await localBattle(page);
+  const t = s.tanks[s.current];
+  await page.mouse.click(t.x + 50, t.y - 50);
+  await page.waitForTimeout(300);
+  const after = (await state(page))!;
+  expect(after.phase).toBe('aiming');
+  expect(after.turnNumber).toBe(s.turnNumber);
+});
+
+test('a quick tap near the tank does not fire', async ({ page }) => {
+  const s = await localBattle(page);
+  await page.mouse.click(640, 200); // 덮개 닫기
+  const t = s.tanks[s.current];
+  await page.mouse.click(t.x + 40, t.y - 40);
+  await page.waitForTimeout(300);
+  expect((await state(page))!.phase).toBe('aiming');
+});
+
+test('a real drag from the tank fires', async ({ page }) => {
+  const s = await localBattle(page);
+  await page.mouse.click(640, 200);
+  const t = s.tanks[s.current];
+  const dir = s.current === 0 ? 1 : -1;
+  await page.mouse.move(t.x, t.y);
+  await page.mouse.down();
+  await page.mouse.move(t.x + dir * 90, t.y - 110, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  expect((await state(page))!.phase).toBe('flying');
+});
+
+test('weapon selection resets to basic for the next player', async ({ page }) => {
+  const s = await localBattle(page);
+  await page.mouse.click(640, 200);
+  await page.mouse.click(640, 670); // 폭발탄 버튼
+  expect((await state(page))!.selected).toBe('blast');
+  await page.evaluate(() => window.__BOOM__!.fire({ weapon: 'blast', angleDeg: 90, power: 30 }));
+  // 다음 차례 덮개가 뜰 때(= 다음 턴 준비 완료)까지 기다린다
+  await page.waitForFunction((n) => { const st = window.__BOOM__!.state()!; return st.turnNumber > n && st.phase === 'overlay'; }, s.turnNumber, { timeout: 10_000 });
+  expect((await state(page))!.selected).toBe('basic');
+});
