@@ -126,8 +126,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.tankViews = [new TankView(this, 0), new TankView(this, 1)];
     this.aimLine = this.add.graphics();
     this.shell = this.add.graphics();
-    this.hint = this.add.text(WORLD_W / 2, 100, '화면을 터치해 각도를 맞추고, [발사]를 누르고 있다가 떼세요!', textStyle(20)).setOrigin(0.5);
-    this.banner = this.add.text(WORLD_W / 2, 140, '', textStyle(24, '#ffd93d')).setOrigin(0.5).setVisible(false);
+    this.hint = this.add.text(WORLD_W / 2, 130, '화면을 터치해 각도를 맞추고, [발사]를 누르고 있다가 떼세요!', textStyle(20)).setOrigin(0.5);
+    this.banner = this.add.text(WORLD_W / 2, 165, '', textStyle(24, '#ffd93d')).setOrigin(0.5).setVisible(false);
 
     this.hud = new Hud(this, this.playerNames(), {
       onWeapon: (w) => { this.selected = w; },
@@ -192,6 +192,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       opponentOnline: this.online ? this.online.opponentOfflineMs() === null : null,
       ended: this.finished,
       dialog: !!this.dialog,
+      turnLabel: this.turnLabel(),
     };
   }
 
@@ -596,9 +597,16 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
         this.aimLine.fillStyle(0xffffff, 0.9).fillCircle(t.x + Math.cos(rad) * d, t.y - Math.sin(rad) * d, 3);
       }
     }
+    // 지금 쏠 탱크 위 화살표 (위아래로 살짝 움직임)
+    const cur = m.tanks[m.current];
+    if (m.winner === null && cur.alive && this.phase !== 'loading') {
+      const d = this.displayPos[m.current];
+      const x = d?.x ?? cur.x, y = (d?.y ?? cur.y) - 40 + Math.sin(this.time.now / 200) * 4;
+      this.aimLine.fillStyle(0xffd93d, 1).fillTriangle(x - 9, y - 10, x + 9, y - 10, x, y);
+    }
     this.hud.update({
       match: m, remaining: this.timer.remaining, selected: this.selected,
-      angleDeg: myTurn ? this.lastAngle[m.current] : null, power,
+      angleDeg: myTurn ? this.lastAngle[m.current] : null, power, turnLabel: this.turnLabel(),
     });
   }
 
@@ -615,6 +623,15 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   private floatText(x: number, y: number, s: string): void {
     const t = this.add.text(x, y, s, textStyle(26, '#ff4d4d')).setOrigin(0.5);
     this.tweens.add({ targets: t, y: y - 40, alpha: 0, duration: 1000, onComplete: () => t.destroy() });
+  }
+
+  /** 화면 위쪽에 보여 줄 "누구 차례" 안내 */
+  private turnLabel(): string {
+    const m = this.match;
+    if (!m || m.winner !== null || this.phase === 'over') return '';
+    if (this.mode.kind === 'local') return `플레이어 ${m.current + 1} 차례`;
+    if (this.isHumanTurn()) return '내 차례';
+    return this.mode.kind === 'ai' ? '컴퓨터 차례' : '상대 차례';
   }
 
   private playerNames(): [string, string] {

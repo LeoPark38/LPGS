@@ -139,3 +139,12 @@ test('back button on lobby and result goes to the title', async ({ page }) => {
   await page.evaluate(() => window.__BOOM__!.back());
   await page.waitForFunction(() => window.__BOOM__!.scene() === 'Title');
 });
+
+test('the screen says whose turn it is', async ({ page }) => {
+  const s = await localBattle(page);
+  expect((await state(page))!.turnLabel).toBe(`플레이어 ${s.current + 1} 차례`);
+  await page.evaluate(() => window.__BOOM__!.startBattle({ kind: 'ai', difficulty: 'easy' }, 42));
+  await page.waitForFunction(() => { const st = window.__BOOM__!.state(); return !!st && st.phase === 'aiming'; });
+  const ai = (await state(page))!;
+  expect(ai.turnLabel).toBe(ai.current === 0 ? '내 차례' : '컴퓨터 차례');
+});

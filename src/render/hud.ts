@@ -27,6 +27,8 @@ export interface HudState {
   angleDeg: number | null;
   /** [발사]를 누르고 있는 동안의 힘 */
   power: number | null;
+  /** "내 차례" 같은 안내 (빈 문자열이면 숨김) */
+  turnLabel: string;
 }
 
 interface Button { bg: Phaser.GameObjects.Rectangle; label: Phaser.GameObjects.Text; enabled: boolean }
@@ -40,6 +42,7 @@ export class Hud {
   private readonly bars: Phaser.GameObjects.Graphics;
   private readonly wind: Phaser.GameObjects.Text;
   private readonly timer: Phaser.GameObjects.Text;
+  private readonly turn: Phaser.GameObjects.Text;
   private readonly aim: Phaser.GameObjects.Text;
   private readonly weapons: Record<WeaponId, Button>;
   private readonly moves: Button[];
@@ -52,6 +55,7 @@ export class Hud {
     text(scene, WORLD_W - M, M + BAR_H + 4, names[1], 18).setOrigin(1, 0);
     this.wind = text(scene, WORLD_W / 2, M, '', 24).setOrigin(0.5, 0);
     this.timer = text(scene, WORLD_W / 2, M + 32, '', 22).setOrigin(0.5, 0);
+    this.turn = text(scene, WORLD_W / 2, M + 60, '', 22).setOrigin(0.5, 0).setColor('#ffd93d');
     this.aim = text(scene, GAUGE_X + GAUGE_W, BOTTOM_Y - 14, '', 20).setOrigin(1, 0.5);
 
     this.moves = ([-1, 1] as const).map((dir, i) => {
@@ -104,6 +108,7 @@ export class Hud {
     const arrow = match.wind > 0 ? '→' : match.wind < 0 ? '←' : '·';
     this.wind.setText(`바람 ${arrow} ${Math.abs(match.wind)}`);
     this.timer.setText(`⏱ ${Math.ceil(s.remaining)}`);
+    this.turn.setText(s.turnLabel);
     this.aim.setText(s.angleDeg === null ? '' : `각도 ${Math.round(s.angleDeg)}°${s.power === null ? '' : `  힘 ${s.power}`}`);
     // 힘 게이지: 누르고 있는 동안 차오른다
     if (s.angleDeg !== null) {
