@@ -10,7 +10,8 @@
     "test": "vitest run",
     "e2e": "playwright test --trace off",
     "emulators": "firebase emulators:start --only database,auth",
-    "test:online": "firebase emulators:exec --only database,auth \"vitest run --config vitest.online.config.ts\""
+    "test:online": "firebase emulators:exec --only database,auth \"vitest run --config vitest.online.config.ts\"",
+    "e2e:online": "firebase emulators:exec --only database,auth \"playwright test --config playwright.online.config.ts --trace off\""
   },
   "dependencies": {
     "firebase": "^13.5.1",

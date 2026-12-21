@@ -8,11 +8,15 @@ import { WORLD_H, WORLD_W } from '../config/balance';
 
 /** 타이틀 + 메인 메뉴: vs 컴퓨터 / vs 온라인 / vs 친구 */
 export class TitleScene extends Phaser.Scene {
+  /** [대전 이어하기] 버튼이 떠 있는지 (테스트 훅용) */
+  resumeShown = false;
+
   constructor() {
     super('Title');
   }
 
   create(): void {
+    this.resumeShown = false;
     this.add.graphics()
       .fillGradientStyle(COLORS.sky[0], COLORS.sky[0], COLORS.sky[1], COLORS.sky[1], 1)
       .fillRect(0, 0, WORLD_W, WORLD_H);
@@ -61,6 +65,7 @@ export class TitleScene extends Phaser.Scene {
       addButton(this, MENU.resume.x, MENU.resume.y, '▶ 대전 이어하기', () => {
         this.scene.start('Battle', { mode: { kind: 'online', ...session } });
       }, 320);
+      this.resumeShown = true;
     } catch {
       /* 오프라인 등: 이어하기 버튼 없이 메뉴만 */
     }
