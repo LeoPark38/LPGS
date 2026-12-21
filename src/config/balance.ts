@@ -1,0 +1,31 @@
+import type { WeaponId } from '../logic/types';
+
+// 게임 수치는 모두 이 파일에서 조정한다.
+export const WORLD_W = 1280, WORLD_H = 720;
+export const GRAVITY = 400;          // px/s²
+export const POWER_TO_SPEED = 9;     // power 100 → 900 px/s
+export const WIND_MAX = 10;          // 바람 세기 -10~10 (정수)
+export const WIND_ACCEL = 12;        // 바람 1당 수평 가속 px/s²
+export const SIM_DT = 1 / 60;
+export const SIM_MAX_STEPS = 60 * 12;
+export const TANK_RADIUS = 16;
+export const MAX_HP = 100;
+export const FUEL_MAX = 100;         // 턴당 이동 가능 px
+export const MOVE_SPEED = 60;        // px/s
+export const TURN_SECONDS = 30;
+export const MIN_POWER = 5;
+export const MAX_DRAG_PX = 200;      // 이 길이만큼 드래그하면 power 100
+export const FALL_SAFE_PX = 20;
+export const FALL_DMG_PER_PX = 0.25;
+export const SPAWN_X = [0.15, 0.85]; // WORLD_W 비율
+
+export const WEAPONS: Record<WeaponId, { name: string; damage: number; radius: number; carve: number; ammo: number }> = {
+  basic: { name: '기본탄', damage: 30, radius: 28, carve: 28, ammo: -1 },
+  blast: { name: '폭발탄', damage: 40, radius: 60, carve: 40, ammo: 2 },
+  drill: { name: '굴착탄', damage: 12, radius: 24, carve: 75, ammo: 2 },
+};
+
+export const AI = {
+  easy: { angleNoise: 8, powerNoise: 12 },
+  normal: { angleNoise: 3, powerNoise: 5 },
+};
