@@ -2,10 +2,12 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>BoomCrash</title>
     <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; }
+      /* 두 손가락 확대, 길게 눌러 선택, 끌어서 새로고침이 게임 조작을 방해하지 않게 */
+      html, body { margin: 0; height: 100%; overflow: hidden; touch-action: none; overscroll-behavior: none; }
+      body, canvas { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
       /* 화면 비율이 달라 남는 양옆·위아래를 게임 하늘색으로 채운다 (검은 띠 대신) */
       body { background: linear-gradient(#8fd3ff, #d9f2ff); }
       /* 노치·둥근 모서리가 있는 폰에서 게임 영역을 안전 영역 안에 둔다 (지원하지 않는 곳에서는 0) */

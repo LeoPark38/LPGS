@@ -178,12 +178,12 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   /** 화면 구성 (온라인은 서버에서 기록을 받은 뒤에 호출) */
   private setupBattle(match: Match): void {
     this.match = match;
-    this.view.jump(match.tanks[match.current].x);
+    this.view.jump(match.tanks[match.current === 0 ? 1 : 0].x); // 상대가 어디 있는지 먼저 보이고, 차례인 탱크로 넘어간다
     this.terrainView = new TerrainView(this, match.terrain);
     this.tankViews = [new TankView(this, 0), new TankView(this, 1)];
     this.aimLine = this.add.graphics();
     this.shell = this.add.graphics();
-    this.hint = this.ui.pin(this.add.text(UI_W / 2, 150, HINT, textStyle(26)).setOrigin(0.5), 'center');
+    this.hint = this.ui.pin(this.add.text(UI_W / 2, 150, HINT, textStyle(30)).setOrigin(0.5), 'center');
     this.banner = this.ui.pin(this.add.text(UI_W / 2, 190, '', textStyle(28, '#ffd93d')).setOrigin(0.5).setVisible(false), 'center');
 
     this.hud = new Hud(this, this.ui, this.playerNames(), {

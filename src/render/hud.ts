@@ -93,7 +93,7 @@ export class Hud {
     this.weapons = {} as Record<WeaponId, Button>;
     WEAPON_IDS.forEach((w) => {
       const b = this.button(scene, 'center', WEAPON_POS[w].x, WEAPON_POS[w].y, HUD_BTN.weaponW, HUD_BTN.weaponH, '');
-      b.label.setFontSize(22);
+      b.label.setFontSize(26);
       b.bg.on('pointerdown', () => { if (b.enabled) handlers.onWeapon(w); });
       this.weapons[w] = b;
     });
