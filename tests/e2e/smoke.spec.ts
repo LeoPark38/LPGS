@@ -1,8 +1,24 @@
 import { test, expect, type Page } from '@playwright/test';
 import { MENU } from '../../src/scenes/layout';
+import { WORLD_W } from '../../src/config/balance';
 
 const state = (page: Page) => page.evaluate(() => window.__BOOM__!.state());
 const click = (page: Page, p: { x: number; y: number }) => page.mouse.click(p.x, p.y);
+
+/** 화면 이동이 멈출 때까지 기다린 뒤, 맵 좌표를 화면 좌표로 바꾼다 (맵이 화면보다 넓다) */
+async function settled(page: Page) {
+  await page.waitForFunction(() => window.__BOOM__!.state()?.camMoving === false, null, { timeout: 5_000 });
+  const s = (await state(page))!;
+  return { s, at: (x: number, y: number) => ({ x: x - s.camX, y }) };
+}
+
+async function drag(page: Page, a: { x: number; y: number }, b: { x: number; y: number }) {
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+}
 
 async function openTitle(page: Page) {
   await page.goto('/');
@@ -69,26 +85,73 @@ async function localBattle(page: Page) {
 test('tapping the turn overlay near the tank does not fire', async ({ page }) => {
   const s = await localBattle(page);
   const t = s.tanks[s.current];
-  await page.mouse.click(t.x + 50, t.y - 50);
+  await click(page, (await settled(page)).at(t.x + 50, t.y - 50));
   await page.waitForTimeout(300);
   const after = (await state(page))!;
   expect(after.phase).toBe('aiming');
   expect(after.turnNumber).toBe(s.turnNumber);
 });
 
-test('touching the screen sets the angle without firing', async ({ page }) => {
-  const s = await localBattle(page);
+test('dragging near my tank sets the angle, without firing or moving the view', async ({ page }) => {
+  await localBattle(page);
   await click(page, MENU.overlayTap); // 덮개 닫기
+  const { s, at } = await settled(page);
   const t = s.tanks[s.current];
-  await page.mouse.move(t.x + 100, t.y - 100);
-  await page.mouse.down();
-  await page.mouse.move(t.x, t.y - 150, { steps: 4 }); // 끌면 포신이 따라 돈다
-  await page.mouse.up();
-  await page.waitForTimeout(300);
+  await drag(page, at(t.x + 60, t.y - 60), at(t.x, t.y - 250)); // 시작만 탱크 근처면 멀리 끌어도 각도 조절
   const after = (await state(page))!;
   expect(after.phase).toBe('aiming');
   expect(after.turnNumber).toBe(s.turnNumber);
   expect(after.angle).toBeCloseTo(90, 0);
+  expect(after.camX).toBe(s.camX);
+});
+
+test('dragging elsewhere looks around the map, without changing the angle or firing', async ({ page }) => {
+  await localBattle(page);
+  await click(page, MENU.overlayTap);
+  const { s } = await settled(page);
+  const right = s.camX === 0 || s.tanks[s.current].x < WORLD_W / 2; // 왼쪽 탱크 차례면 오른쪽을 둘러본다
+  await drag(page, { x: right ? 1000 : 300, y: 200 }, { x: right ? 700 : 600, y: 200 });
+  const after = (await state(page))!;
+  expect(Math.abs(after.camX - s.camX)).toBeCloseTo(300, -1);
+  expect(after.angle).toBe(s.angle);
+  expect(after.phase).toBe('aiming');
+  for (let i = 0; i < 6; i++) await drag(page, { x: 1200, y: 200 }, { x: 100, y: 200 });
+  expect((await state(page))!.camX).toBe(WORLD_W - 1280); // 맵 끝에서 멈춘다
+});
+
+test('the view follows the shell and then shows whoever is next', async ({ page }) => {
+  const first = await localBattle(page);
+  await click(page, MENU.overlayTap);
+  const { s } = await settled(page);
+  const dir = first.current === 0 ? 45 : 135;
+  await page.evaluate((a) => window.__BOOM__!.fire({ weapon: 'basic', angleDeg: a, power: 80 }), dir);
+  await page.waitForFunction((x) => Math.abs(window.__BOOM__!.state()!.camX - x) > 200 && window.__BOOM__!.state()!.phase === 'flying', s.camX, { timeout: 5_000 });
+  await page.waitForFunction((n) => window.__BOOM__!.state()!.turnNumber > n && window.__BOOM__!.state()!.phase === 'overlay', s.turnNumber, { timeout: 10_000 });
+  const next = (await settled(page)).s;
+  const x = next.tanks[next.current].x - next.camX;
+  expect(x).toBeGreaterThan(100);
+  expect(x).toBeLessThan(1180);
+});
+
+test('a wide phone is filled edge to edge and the fire button sits at the right edge', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 863, height: 360 }, hasTouch: true });
+  const page = await ctx.newPage();
+  await localBattle(page);
+  const box = await page.evaluate(() => { const c = document.querySelector('canvas')!.getBoundingClientRect(); return { w: c.width, h: c.height }; });
+  expect(box.w).toBeGreaterThan(855);
+  expect(box.h).toBeGreaterThan(355);
+  await page.touchscreen.tap(430, 100); // 덮개
+  await settled(page);
+  await page.mouse.move(863 - (1280 - MENU.fire.x) / 2, MENU.fire.y / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(400);
+  expect((await state(page))!.power).not.toBeNull();
+  await page.mouse.up();
+  // 화면 비율이 바뀌어도(시스템 막대가 숨는 등) 다시 꽉 찬다
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => document.querySelector('canvas')!.getBoundingClientRect().width)).toBeGreaterThan(732);
+  await ctx.close();
 });
 
 test('holding the fire button charges power and releasing fires', async ({ page }) => {

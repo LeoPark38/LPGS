@@ -1,18 +1,19 @@
 import type { WeaponId } from '../logic/types';
 
 // 게임 수치는 모두 이 파일에서 조정한다.
-export const WORLD_W = 1280, WORLD_H = 720;
+export const WORLD_W = 2400, WORLD_H = 720; // 맵 크기. 화면보다 넓어서 좌우로 끌어 본다
+export const UI_W = 1280;            // 화면 배치(layout.ts)의 기준 폭 = 화면에 보이는 최소 폭
 export const GRAVITY = 400;          // px/s²
-export const POWER_TO_SPEED = 9;     // power 100 → 900 px/s
+export const POWER_TO_SPEED = 10;    // power 100 → 1000 px/s
 export const WIND_MAX = 10;          // 바람 세기 -10~10 (정수)
-export const WIND_ACCEL = 12;        // 바람 1당 수평 가속 px/s²
+export const WIND_ACCEL = 8;         // 바람 1당 수평 가속 px/s²
 export const SIM_DT = 1 / 60;
 export const SIM_MAX_STEPS = 60 * 12;
 export const SIM_SUBSTEPS = 4;       // 한 스텝 사이를 나눠 충돌 검사 (빠른 포탄이 얇은 벽·탱크를 통과하지 않게)
 export const TANK_RADIUS = 16;
 export const MAX_HP = 100;
-export const FUEL_MAX = 100;         // 턴당 이동 가능 px
-export const MOVE_SPEED = 60;        // px/s
+export const FUEL_MAX = 160;         // 턴당 이동 가능 px
+export const MOVE_SPEED = 90;        // px/s
 export const MAX_CLIMB_PX = 6;       // 이동 중 1px 옆으로 갈 때 오를 수 있는 최대 높이
 export const MAX_STEP_DROP_PX = 20;  // 이동 중 1px 옆으로 갈 때 내려갈 수 있는 최대 높이 (넘으면 멈춤)
 export const TURN_SECONDS = 30;
@@ -21,8 +22,8 @@ export const GAUGE_CYCLE_SEC = 1.6;  // [발사]를 누르고 있을 때 힘 게
 export const FALL_SAFE_PX = 20;
 export const FALL_DMG_PER_PX = 0.25;
 // 시작 위치: 각 범위(WORLD_W 비율) 안에서 두 탱크의 지면 높이가 가장 비슷한 열을 고른다.
-export const SPAWN_RANGES: [[number, number], [number, number]] = [[0.10, 0.22], [0.78, 0.90]];
-export const SPAWN_PREFERRED = [0.15, 0.85]; // 높이가 비슷하면 이 위치에 가까운 쪽을 고름
+export const SPAWN_RANGES: [[number, number], [number, number]] = [[0.14, 0.26], [0.74, 0.86]];
+export const SPAWN_PREFERRED = [0.20, 0.80]; // 높이가 비슷하면 이 위치에 가까운 쪽을 고름
 export const SPAWN_MAX_HEIGHT_DIFF = 40;     // 두 시작 지점 높이 차 최대 px (넘으면 지형을 보정)
 export const SPAWN_FLAT_PX = 24;             // 시작 지점 좌우 평탄 구간
 export const SPAWN_BLEND_PX = 24;            // 평탄 구간 바깥으로 이어 붙이는 구간
@@ -34,8 +35,8 @@ export const WEAPONS: Record<WeaponId, { name: string; desc: string; damage: num
 };
 
 export const AI = {
-  easy: { angleNoise: 4, powerNoise: 6 },
-  normal: { angleNoise: 1.5, powerNoise: 2.5 },
+  easy: { angleNoise: 3.5, powerNoise: 5 },
+  normal: { angleNoise: 1.2, powerNoise: 2 },
 };
 
 export const ONLINE = {
@@ -44,6 +45,6 @@ export const ONLINE = {
   CODE_LENGTH: 5,
   CODE_ALPHABET: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', // 0/O, 1/I/L 제외
   LOBBY_STALE_SEC: 60,    // 빠른 대전 대기 자리가 이보다 오래되면 무시하고 새로 차지
-  LOBBY_REFRESH_SEC: 20,
-  ROOM_CLEANUP_SEC: 60,    // 승부가 난 뒤 방장이 방을 지우기까지 (잠깐 다른 앱을 보던 상대도 결과를 받도록)  // 대기 중인 방장이 자기 자리를 갱신하는 간격 (빼앗겼으면 다시 줄을 선다)
+  LOBBY_REFRESH_SEC: 20,  // 대기 중인 방장이 자기 자리를 갱신하는 간격 (빼앗겼으면 다시 줄을 선다)
+  ROOM_CLEANUP_SEC: 60,    // 승부가 난 뒤 방장이 방을 지우기까지 (잠깐 다른 앱을 보던 상대도 결과를 받도록)
 };

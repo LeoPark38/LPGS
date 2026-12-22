@@ -38,16 +38,19 @@ export class TerrainView {
   sync(): void {
     if (this.terrain.version === this.drawnVersion) return;
     const { width, height, mask } = this.terrain;
+    // 처음에는 전부, 그다음부터는 파인 부분만 다시 칠한다
+    const d = this.terrain.takeDirty();
+    const { x0, y0, x1, y1 } = this.drawnVersion < 0 || !d ? { x0: 0, y0: 0, x1: width - 1, y1: height - 1 } : d;
     const px = this.imageData.data;
-    for (let y = 0; y < height; y++) {
+    for (let y = y0; y <= y1; y++) {
       const r = this.rowColors[y * 3], g = this.rowColors[y * 3 + 1], b = this.rowColors[y * 3 + 2];
-      for (let x = 0; x < width; x++) {
+      for (let x = x0; x <= x1; x++) {
         const i = y * width + x, p = i * 4;
         if (mask[i]) { px[p] = r; px[p + 1] = g; px[p + 2] = b; px[p + 3] = 255; }
         else px[p + 3] = 0;
       }
     }
-    this.texture.putData(this.imageData, 0, 0);
+    this.texture.putData(this.imageData, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
     this.texture.refresh();
     this.drawnVersion = this.terrain.version;
   }

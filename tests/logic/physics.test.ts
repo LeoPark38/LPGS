@@ -1,5 +1,5 @@
 import { simulateShot } from '../../src/logic/physics';
-import { TANK_RADIUS } from '../../src/config/balance';
+import { TANK_RADIUS, WORLD_W } from '../../src/config/balance';
 import { makeFlat, makeTank } from './helpers';
 
 const flat = makeFlat();
@@ -17,7 +17,7 @@ test('positive wind pushes the impact to the right', () => {
 });
 
 test('shot leaving the map returns impact null', () => {
-  const tr = simulateShot(flat, tanks, tanks[1], { weapon: 'basic', angleDeg: 10, power: 100 }, 10);
+  const tr = simulateShot(flat, tanks, makeTank(1, WORLD_W - 100), { weapon: 'basic', angleDeg: 20, power: 100 }, 10);
   expect(tr.impact).toBeNull();
   expect(tr.hitTank).toBeNull();
 });

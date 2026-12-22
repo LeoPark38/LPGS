@@ -1,5 +1,5 @@
 import { Match, explosionDamage, supportY } from '../../src/logic/match';
-import { FALL_SAFE_PX, FUEL_MAX, TANK_RADIUS, WEAPONS } from '../../src/config/balance';
+import { FALL_SAFE_PX, FUEL_MAX, TANK_RADIUS, WEAPONS, WORLD_W } from '../../src/config/balance';
 import type { MatchSetup, PlayerIndex } from '../../src/logic/types';
 import { FLAT_Y, flatten } from './helpers';
 
@@ -96,7 +96,7 @@ test('ground removed under a tank makes it fall and take fall damage', () => {
 });
 
 test('tank with no ground below falls out and loses', () => {
-  const m = flatMatch(200, 1000, 1);
+  const m = flatMatch(200, WORLD_W - 100, 1);
   for (let y = 0; y < 720; y += 20) m.terrain.carve({ x: 200, y, r: 30 });
   m.fire(OFF_MAP);
   expect(m.tanks[0].fellOut).toBe(true);
@@ -120,7 +120,7 @@ test('winner stops the turn from advancing', () => {
 });
 
 test('shot out of map passes turn without damage', () => {
-  const m = flatMatch(200, 1000, 1);
+  const m = flatMatch(200, WORLD_W - 100, 1);
   const r = m.fire(OFF_MAP);
   expect(r.impact).toBeNull();
   expect(r.damage).toEqual([0, 0]);
@@ -214,7 +214,7 @@ test('fire is refused after the match is over', () => {
 });
 
 test('tank half on a ledge does not fall out', () => {
-  const m = flatMatch(200, 1000, 1);
+  const m = flatMatch(200, WORLD_W - 100, 1);
   for (let x = 160; x <= 200; x++) for (let y = 0; y < 720; y++) m.terrain.mask[y * m.terrain.width + x] = 0;
   m.terrain.version++;
   m.fire(OFF_MAP);

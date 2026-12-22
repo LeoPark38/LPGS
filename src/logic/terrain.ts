@@ -53,6 +53,15 @@ export class Terrain {
     return null;
   }
 
+  /** 마지막으로 그린 뒤 파인 범위 (그리는 쪽이 가져가면 비워진다) */
+  private dirty: { x0: number; y0: number; x1: number; y1: number } | null = null;
+
+  takeDirty() {
+    const d = this.dirty;
+    this.dirty = null;
+    return d;
+  }
+
   carve(c: Carve): void {
     const r2 = c.r * c.r;
     const x0 = Math.max(0, Math.floor(c.x - c.r)), x1 = Math.min(this.width - 1, Math.ceil(c.x + c.r));
@@ -64,6 +73,12 @@ export class Terrain {
         if (dx * dx + dy * dy <= r2) this.mask[y * this.width + x] = 0;
       }
     }
+    if (x1 >= x0 && y1 >= y0) {
+      const d = this.dirty;
+      this.dirty = d
+        ? { x0: Math.min(d.x0, x0), y0: Math.min(d.y0, y0), x1: Math.max(d.x1, x1), y1: Math.max(d.y1, y1) }
+        : { x0, y0, x1, y1 };
+    }
     this.version++;
   }
 }
@@ -71,9 +86,9 @@ export class Terrain {
 /** 열마다 지면 y (위쪽 땅의 시작 y). */
 function groundHeights(rng: Rng, style: TerrainStyle, width: number, height: number): { heights: number[]; spawnX: [number, number] } {
   const waves = [
-    { amp: 0.08, freq: rng.range(1, 2), phase: rng.range(0, Math.PI * 2) },
-    { amp: 0.04, freq: rng.range(3, 5), phase: rng.range(0, Math.PI * 2) },
-    { amp: 0.015, freq: rng.range(8, 12), phase: rng.range(0, Math.PI * 2) },
+    { amp: 0.08, freq: rng.range(1.5, 3), phase: rng.range(0, Math.PI * 2) },
+    { amp: 0.04, freq: rng.range(5, 8), phase: rng.range(0, Math.PI * 2) },
+    { amp: 0.015, freq: rng.range(13, 20), phase: rng.range(0, Math.PI * 2) },
   ];
   const minY = 0.35 * height, maxY = 0.85 * height;
 

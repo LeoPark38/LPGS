@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
-import { WORLD_W, WORLD_H } from './config/balance';
+import { WORLD_H } from './config/balance';
+import { fitGameToParent, viewWidthFor } from './render/view';
 import { COLORS } from './config/assets';
 import { BattleScene } from './scenes/BattleScene';
 import { ResultScene } from './scenes/ResultScene';
@@ -8,10 +9,11 @@ import { LobbyScene } from './scenes/LobbyScene';
 import { registerTestHooks } from './testHooks';
 import { listenBackButton } from './platform/back';
 
+const parent = document.getElementById('app')!;
 const game = new Phaser.Game({
   type: Phaser.AUTO,
-  parent: 'app',
-  width: WORLD_W,
+  parent,
+  width: viewWidthFor(parent.clientWidth, parent.clientHeight),
   height: WORLD_H,
   backgroundColor: COLORS.sky[0],
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
@@ -19,5 +21,6 @@ const game = new Phaser.Game({
   scene: [TitleScene, LobbyScene, BattleScene, ResultScene],
 });
 
+fitGameToParent(game, parent);
 registerTestHooks(game);
 void listenBackButton(game);

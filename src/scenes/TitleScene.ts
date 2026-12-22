@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { setupMenuView } from '../render/view';
 import { addButton, toast, type MenuButton } from '../render/button';
 import { BTN } from './layout';
 import { sfx } from '../audio/sfx';
@@ -6,8 +7,8 @@ import { clearSession, loadSession } from '../online/session';
 import { onlineConfigured } from '../online/firebase';
 import { exitApp, type BackHandler } from '../platform/back';
 import { MENU } from './layout';
-import { COLORS, FONT } from '../config/assets';
-import { WORLD_H, WORLD_W } from '../config/balance';
+import { FONT } from '../config/assets';
+import { WORLD_H, UI_W } from '../config/balance';
 
 /** 타이틀 + 메인 메뉴: vs 컴퓨터 / vs 온라인 / vs 친구 */
 export class TitleScene extends Phaser.Scene implements BackHandler {
@@ -25,10 +26,8 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
 
   create(): void {
     this.resumeShown = false;
-    this.add.graphics()
-      .fillGradientStyle(COLORS.sky[0], COLORS.sky[0], COLORS.sky[1], COLORS.sky[1], 1)
-      .fillRect(0, 0, WORLD_W, WORLD_H);
-    this.add.text(WORLD_W / 2, 140, 'BoomCrash', {
+    setupMenuView(this);
+    this.add.text(UI_W / 2, 140, 'BoomCrash', {
       fontFamily: FONT, fontSize: '96px', fontStyle: 'bold', color: '#ffd93d', stroke: '#000000', strokeThickness: 10,
     }).setOrigin(0.5);
 
@@ -42,7 +41,7 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
     // 서버 설정(.env.local)이 없는 빌드에서는 온라인을 막고 안내만 한다
     const openLobby = (kind: 'quick' | 'invite') => {
       if (onlineConfigured()) this.scene.start('Lobby', { kind });
-      else toast(this, WORLD_W / 2, WORLD_H - 60, '온라인 대전은 아직 준비 중이에요');
+      else toast(this, UI_W / 2, WORLD_H - 60, '온라인 대전은 아직 준비 중이에요');
     };
     addButton(this, MENU.online.x, MENU.online.y, 'vs 온라인', () => openLobby('quick'));
 

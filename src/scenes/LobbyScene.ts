@@ -3,10 +3,11 @@ import type { Online } from '../online/firebase';
 import type { PlayerIndex } from '../logic/types';
 import { saveSession } from '../online/session';
 import type { BackHandler } from '../platform/back';
+import { setupMenuView } from '../render/view';
 import { addButton, toast } from '../render/button';
 import { BTN, MENU } from './layout';
 import { COLORS, FONT } from '../config/assets';
-import { ONLINE, WORLD_H, WORLD_W } from '../config/balance';
+import { ONLINE, WORLD_H, UI_W } from '../config/balance';
 
 type Kind = 'quick' | 'invite';
 type Phase = 'connecting' | 'searching' | 'choose' | 'hosting' | 'entering' | 'error';
@@ -44,10 +45,8 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
   }
 
   create(): void {
-    this.add.graphics()
-      .fillGradientStyle(COLORS.sky[0], COLORS.sky[0], COLORS.sky[1], COLORS.sky[1], 1)
-      .fillRect(0, 0, WORLD_W, WORLD_H);
-    this.add.text(WORLD_W / 2, 110, this.kind === 'quick' ? 'vs 온라인' : 'vs 친구 (초대코드)', style(56)).setOrigin(0.5);
+    setupMenuView(this);
+    this.add.text(UI_W / 2, 110, this.kind === 'quick' ? 'vs 온라인' : 'vs 친구 (초대코드)', style(56)).setOrigin(0.5);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { void this.cleanup?.(); });
     this.show('connecting', [this.label('연결 중...'), this.button(MENU.lobbyCancel, '취소', () => this.backToTitle())]);
     void this.connect();
@@ -111,7 +110,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     const shareText = `BoomCrash 같이 하자! 초대코드: ${code}`;
     this.show('hosting', [
       this.label('친구에게 이 코드를 알려 주세요', 230, 30),
-      this.add.text(WORLD_W / 2, 330, code ?? '', style(96)).setOrigin(0.5).setColor('#ffd93d'),
+      this.add.text(UI_W / 2, 330, code ?? '', style(96)).setOrigin(0.5).setColor('#ffd93d'),
       this.button(MENU.share, '공유하기', () => void this.share(shareText)),
       this.label('친구를 기다리는 중...', 530, 28),
       this.button(MENU.lobbyCancel, '취소', () => this.backToTitle()),
@@ -119,7 +118,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
   }
 
   private enterCode(o: Online, rooms: Rooms): void {
-    const input = this.add.dom(WORLD_W / 2, 330, 'input', [
+    const input = this.add.dom(UI_W / 2, 330, 'input', [
       'width:300px', 'height:72px', 'font-size:44px', 'text-align:center', 'letter-spacing:10px',
       'text-transform:uppercase', 'border-radius:8px', 'border:3px solid #222',
     ].join(';'));
@@ -133,14 +132,14 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     let busy = false;
     const submit = async () => {
       if (busy) return;
-      if (el.value.length !== ONLINE.CODE_LENGTH) { toast(this, WORLD_W / 2, WORLD_H - 60, '5자리 코드를 입력해 주세요'); return; }
+      if (el.value.length !== ONLINE.CODE_LENGTH) { toast(this, UI_W / 2, WORLD_H - 60, '5자리 코드를 입력해 주세요'); return; }
       busy = true;
       try {
         const r = await rooms.joinByCode(o, el.value);
         if ('roomId' in r) { this.goBattle(r.roomId, 1); return; }
-        toast(this, WORLD_W / 2, WORLD_H - 60, r.error === 'not-found' ? '코드를 찾을 수 없어요' : '이미 시작된 방이에요');
+        toast(this, UI_W / 2, WORLD_H - 60, r.error === 'not-found' ? '코드를 찾을 수 없어요' : '이미 시작된 방이에요');
       } catch {
-        toast(this, WORLD_W / 2, WORLD_H - 60, '인터넷 연결을 확인해 주세요');
+        toast(this, UI_W / 2, WORLD_H - 60, '인터넷 연결을 확인해 주세요');
       } finally {
         busy = false;
       }
@@ -159,10 +158,10 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     try {
       if (navigator.share) { await navigator.share({ text }); return; }
       await navigator.clipboard.writeText(text);
-      toast(this, WORLD_W / 2, WORLD_H - 60, '복사했어요');
+      toast(this, UI_W / 2, WORLD_H - 60, '복사했어요');
     } catch (e) {
       if ((e as Error)?.name === 'AbortError') return; // 공유 창을 그냥 닫은 것
-      toast(this, WORLD_W / 2, WORLD_H - 60, '코드를 직접 알려 주세요');
+      toast(this, UI_W / 2, WORLD_H - 60, '코드를 직접 알려 주세요');
     }
   }
 
@@ -196,7 +195,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
   }
 
   private label(s: string, y = 330, size = 32): Phaser.GameObjects.Text {
-    return this.add.text(WORLD_W / 2, y, s, style(size)).setOrigin(0.5);
+    return this.add.text(UI_W / 2, y, s, style(size)).setOrigin(0.5);
   }
 
   private button(p: { x: number; y: number }, s: string, onClick: () => void, w?: number) {

@@ -2,8 +2,9 @@ import * as Phaser from 'phaser';
 import type { Match } from '../logic/match';
 import type { WeaponId } from '../logic/types';
 import { COLORS, FONT } from '../config/assets';
-import { FUEL_MAX, MAX_HP, WEAPONS, WORLD_W } from '../config/balance';
+import { FUEL_MAX, MAX_HP, UI_W, WEAPONS } from '../config/balance';
 import { HUD_BTN, MENU } from '../scenes/layout';
+import type { PinnedUi } from './view';
 
 const M = 24; // 화면 가장자리 여백 (노치 대비)
 const BAR_W = 300, BAR_H = 28;
@@ -55,18 +56,18 @@ export class Hud {
   private infoTimer?: Phaser.Time.TimerEvent;
   private inputEnabled = true;
 
-  constructor(scene: Phaser.Scene, names: [string, string], private readonly handlers: HudHandlers) {
-    this.bars = scene.add.graphics();
-    text(scene, M, M + BAR_H + 4, names[0], 24);
-    text(scene, WORLD_W - M, M + BAR_H + 4, names[1], 24).setOrigin(1, 0);
-    this.wind = text(scene, WORLD_W / 2, M - 4, '', 30).setOrigin(0.5, 0);
-    this.timer = text(scene, WORLD_W / 2, M + 32, '', 28).setOrigin(0.5, 0);
-    this.turn = text(scene, WORLD_W / 2, M + 66, '', 28).setOrigin(0.5, 0).setColor('#ffd93d');
-    this.aim = text(scene, GAUGE_X + GAUGE_W, BOTTOM_Y - 20, '', 26).setOrigin(1, 0.5);
+  constructor(scene: Phaser.Scene, private readonly ui: PinnedUi, names: [string, string], private readonly handlers: HudHandlers) {
+    this.bars = scene.add.graphics().setScrollFactor(0);
+    ui.pin(text(scene, M, M + BAR_H + 4, names[0], 24), 'left');
+    ui.pin(text(scene, UI_W - M, M + BAR_H + 4, names[1], 24).setOrigin(1, 0), 'right');
+    this.wind = ui.pin(text(scene, UI_W / 2, M - 4, '', 30).setOrigin(0.5, 0), 'center');
+    this.timer = ui.pin(text(scene, UI_W / 2, M + 32, '', 28).setOrigin(0.5, 0), 'center');
+    this.turn = ui.pin(text(scene, UI_W / 2, M + 66, '', 28).setOrigin(0.5, 0).setColor('#ffd93d'), 'center');
+    this.aim = ui.pin(text(scene, GAUGE_X + GAUGE_W, BOTTOM_Y - 20, '', 26).setOrigin(1, 0.5), 'right');
 
     this.moves = ([-1, 1] as const).map((dir) => {
       const p = dir < 0 ? MENU.moveLeft : MENU.moveRight;
-      const b = this.button(scene, p.x, p.y, HUD_BTN.moveW, HUD_BTN.moveH, dir < 0 ? '◀' : '▶');
+      const b = this.button(scene, 'left', p.x, p.y, HUD_BTN.moveW, HUD_BTN.moveH, dir < 0 ? '◀' : '▶');
       b.label.setFontSize(34);
       b.bg.on('pointerdown', () => { if (b.enabled) handlers.onMoveStart(dir); });
       b.bg.on('pointerup', () => handlers.onMoveEnd());
@@ -74,17 +75,17 @@ export class Hud {
       return b;
     });
 
-    this.fireButton = this.button(scene, MENU.fire.x, MENU.fire.y, HUD_BTN.fireW, HUD_BTN.fireH, '발사');
+    this.fireButton = this.button(scene, 'right', MENU.fire.x, MENU.fire.y, HUD_BTN.fireW, HUD_BTN.fireH, '발사');
     this.fireButton.label.setFontSize(36);
     this.fireButton.bg.on('pointerdown', () => { if (this.fireButton.enabled) handlers.onFireDown(); });
 
     // 포탄을 고르면 잠깐 설명을 보여 준다 (포탄 버튼 바로 위)
-    this.info = text(scene, MENU.weaponBlast.x, MENU.weaponBlast.y - HUD_BTN.weaponH / 2 - 26, '', 24).setOrigin(0.5).setVisible(false);
+    this.info = ui.pin(text(scene, MENU.weaponBlast.x, MENU.weaponBlast.y - HUD_BTN.weaponH / 2 - 26, '', 24).setOrigin(0.5).setVisible(false), 'center');
     this.scene = scene;
 
     this.weapons = {} as Record<WeaponId, Button>;
     WEAPON_IDS.forEach((w) => {
-      const b = this.button(scene, WEAPON_POS[w].x, WEAPON_POS[w].y, HUD_BTN.weaponW, HUD_BTN.weaponH, '');
+      const b = this.button(scene, 'center', WEAPON_POS[w].x, WEAPON_POS[w].y, HUD_BTN.weaponW, HUD_BTN.weaponH, '');
       b.label.setFontSize(22);
       b.bg.on('pointerdown', () => { if (b.enabled) handlers.onWeapon(w); });
       this.weapons[w] = b;
@@ -104,11 +105,6 @@ export class Hud {
     return this.info.visible ? this.info.text : '';
   }
 
-  /** HUD 버튼 위인지 (조준 시작을 막을 때 사용) */
-  isHudObject(obj: Phaser.GameObjects.GameObject): boolean {
-    return [...this.moves, ...Object.values(this.weapons), this.fireButton].some((b) => b.bg === obj);
-  }
-
   setInputEnabled(v: boolean): void {
     this.inputEnabled = v;
     if (!v) this.handlers.onMoveEnd();
@@ -120,8 +116,9 @@ export class Hud {
 
     // 체력바: 현재 차례 쪽 테두리 강조
     const g = this.bars.clear();
+    const right = this.ui.offset('right');
     match.tanks.forEach((t, i) => {
-      const x = i === 0 ? M : WORLD_W - M - BAR_W;
+      const x = i === 0 ? M : UI_W + right - M - BAR_W;
       g.fillStyle(0x000000, 0.5).fillRect(x, M, BAR_W, BAR_H);
       g.fillStyle(COLORS.tanks[i], 1).fillRect(x + 2, M + 2, (BAR_W - 4) * (t.hp / MAX_HP), BAR_H - 4);
       if (i === match.current && match.winner === null) g.lineStyle(3, 0xffffff, 1).strokeRect(x - 2, M - 2, BAR_W + 4, BAR_H + 4);
@@ -138,10 +135,11 @@ export class Hud {
     this.aim.setText(s.angleDeg === null ? '' : `각도 ${Math.round(s.angleDeg)}°${s.power === null ? '' : `  힘 ${s.power}`}`);
     // 힘 게이지: 누르고 있는 동안 차오른다
     if (s.angleDeg !== null) {
-      g.fillStyle(0x000000, 0.5).fillRect(GAUGE_X, BOTTOM_Y + 4, GAUGE_W, 22);
-      if (s.power !== null) g.fillStyle(0xff6b3d, 1).fillRect(GAUGE_X + 2, BOTTOM_Y + 6, (GAUGE_W - 4) * (s.power / 100), 18);
+      const gx = GAUGE_X + right;
+      g.fillStyle(0x000000, 0.5).fillRect(gx, BOTTOM_Y + 4, GAUGE_W, 22);
+      if (s.power !== null) g.fillStyle(0xff6b3d, 1).fillRect(gx + 2, BOTTOM_Y + 6, (GAUGE_W - 4) * (s.power / 100), 18);
       if (s.lastPower !== null) { // 지난번 힘: 흰 눈금
-        const lx = GAUGE_X + 2 + (GAUGE_W - 4) * (s.lastPower / 100);
+        const lx = gx + 2 + (GAUGE_W - 4) * (s.lastPower / 100);
         g.fillStyle(0xffffff, 1).fillRect(lx - 2, BOTTOM_Y, 4, 30);
       }
     }
@@ -156,9 +154,9 @@ export class Hud {
     }
   }
 
-  private button(scene: Phaser.Scene, x: number, y: number, w: number, h: number, label: string): Button {
-    const bg = scene.add.rectangle(x, y, w, h, COLORS.ui, 0.75).setStrokeStyle(2, 0xffffff, 0.6).setInteractive();
-    return { bg, label: text(scene, x, y, label, 24).setOrigin(0.5), enabled: true };
+  private button(scene: Phaser.Scene, side: 'left' | 'center' | 'right', x: number, y: number, w: number, h: number, label: string): Button {
+    const bg = this.ui.pin(scene.add.rectangle(x, y, w, h, COLORS.ui, 0.75).setStrokeStyle(2, 0xffffff, 0.6).setInteractive(), side);
+    return { bg, label: this.ui.pin(text(scene, x, y, label, 24).setOrigin(0.5), side), enabled: true };
   }
 
   private setButton(b: Button, enabled: boolean, selected: boolean): void {
