@@ -110,8 +110,11 @@ test('dragging elsewhere looks around the map, without changing the angle or fir
   await click(page, MENU.overlayTap);
   const { s } = await settled(page);
   const right = s.camX === 0 || s.tanks[s.current].x < WORLD_W / 2; // 왼쪽 탱크 차례면 오른쪽을 둘러본다
-  await drag(page, { x: right ? 1000 : 300, y: 200 }, { x: right ? 700 : 600, y: 200 });
-  const after = (await state(page))!;
+  await page.mouse.move(right ? 1000 : 300, 200);
+  await page.mouse.down();
+  await page.mouse.move(right ? 700 : 600, 200, { steps: 5 });
+  const after = (await state(page))!; // 손을 떼면 조금 더 미끄러지므로 떼기 전에 잰다
+  await page.mouse.up();
   expect(Math.abs(after.camX - s.camX)).toBeCloseTo(300, -1);
   expect(after.angle).toBe(s.angle);
   expect(after.phase).toBe('aiming');
@@ -413,5 +416,26 @@ test('charging shows where the shell will start flying, a little further as powe
   expect(Math.abs(s1.previewEnd! - from)).toBeGreaterThan(20);
   expect(Math.abs(s2.previewEnd! - from)).toBeGreaterThan(Math.abs(s1.previewEnd! - from) + 50);
   await page.screenshot({ path: 'test-results/preview.png' });
+  await page.mouse.up();
+});
+
+test('touching the tank to aim stops a map that is still gliding', async ({ page }) => {
+  await localBattle(page);
+  await click(page, MENU.overlayTap);
+  const { s } = await settled(page);
+  const t = s.tanks[s.current], dir = t.x < WORLD_W / 2 ? 1 : -1; // 맵이 더 움직일 수 있는 쪽으로 넘긴다
+  await page.mouse.move(640, 200);
+  await page.mouse.down();
+  for (let i = 1; i <= 4; i++) await page.mouse.move(640 - dir * 40 * i, 200);
+  await page.mouse.up();
+  expect((await state(page))!.camMoving).toBe(true);
+  const cam = (await state(page))!.camX;
+  await page.mouse.move(t.x - cam, t.y - 60);
+  await page.mouse.down();
+  const a = (await state(page))!;
+  await page.waitForTimeout(300);
+  const b = (await state(page))!;
+  expect(a.camMoving).toBe(false);
+  expect(b.camX).toBe(a.camX);
   await page.mouse.up();
 });

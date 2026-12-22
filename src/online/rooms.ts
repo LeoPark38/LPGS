@@ -6,6 +6,7 @@ import {
 import { Rng } from '../logic/rng';
 import type { PlayerIndex, Winner } from '../logic/types';
 import type { Online } from './firebase';
+import { retry } from './retry';
 import { RULES_VERSION, makeCode, makeSetup, type RoomDoc, type TurnRecord } from './protocol';
 import { ONLINE } from '../config/balance';
 
@@ -196,7 +197,9 @@ export function quickMatch(o: Online): { result: Promise<{ roomId: string; me: P
         await remove(ref(o.db, `rooms/${myRoom}`));
         currentRoom = null;
         if (cancelled) { await restoreLobby(o, taken); return null; }
-        const joined = await join(o, taken.roomId);
+        // 응답만 못 받고 이미 들어가 있을 수도 있으니, 연결 오류면 같은 방에 다시 (다시 불러도 안전하다)
+        const joined = await retry(() => join(o, taken.roomId), () => !cancelled);
+        if (!joined) return null;
         if ('roomId' in joined) return { roomId: joined.roomId, me: 1 };
         continue; // 그새 다른 사람이 들어갔으면 처음부터
       }

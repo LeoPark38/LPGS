@@ -60,3 +60,11 @@ test('a result is write-once and freezes the turns', async () => {
   await assertFails(set(ref(db('alice'), `rooms/${ROOM}/meta/result`), { winner: 0 }));
   await assertFails(set(ref(db('alice'), `rooms/${ROOM}/turns/2`), { kind: 'skip', n: 2, by: 0 }));
 });
+
+test('the quick-match slot only accepts version keys and well-formed entries', async () => {
+  const entry = { uid: 'alice', roomId: 'r9', at: 1 };
+  await assertSucceeds(set(ref(db('alice'), 'lobby/v1'), entry));
+  await assertFails(set(ref(db('alice'), 'lobby/anything'), entry));
+  await assertFails(set(ref(db('alice'), 'lobby/v2'), { uid: 'alice', at: 1 }));
+  await assertSucceeds(set(ref(db('alice'), 'lobby/v1'), null));
+});

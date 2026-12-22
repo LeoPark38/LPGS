@@ -3,9 +3,11 @@ import { get, ref } from 'firebase/database';
 import { connectOnline, type Online } from './firebase';
 import * as rooms from './rooms';
 import { RULES_VERSION, type RoomDoc, type TurnRecord } from './protocol';
-import { retryWrite } from './retry';
+import { retry } from './retry';
 import type { PlayerIndex, Winner } from '../logic/types';
 import { ONLINE } from '../config/balance';
+
+const LEFT_RETRY_MS = 60_000;
 
 export interface OnlineHandlers {
   /** 처음 한 번: 방 정보와 지금까지의 기록 (재접속이면 여러 개) */
@@ -110,12 +112,15 @@ export class OnlineBattle {
     return this.opponentEverOnline;
   }
 
-  submit(rec: TurnRecord): Promise<boolean> {
-    return retryWrite(() => rooms.submitTurn(this.o, this.roomId, rec), () => this.stopWatch !== null && !this.overSent && this.lastN < rec.n);
+  async submit(rec: TurnRecord): Promise<boolean> {
+    return (await retry(() => rooms.submitTurn(this.o, this.roomId, rec), () => this.stopWatch !== null && !this.overSent && this.lastN < rec.n)) ?? false;
   }
 
-  declareWinner(winner: Winner, forfeitBy: PlayerIndex | null): Promise<boolean> {
-    return rooms.declareWinner(this.o, this.roomId, winner, forfeitBy).catch(() => false);
+  /** 대전 화면을 떠난 뒤(나가기)에도 잠깐은 계속 보낸다 */
+  async declareWinner(winner: Winner, forfeitBy: PlayerIndex | null): Promise<boolean> {
+    const until = Date.now() + LEFT_RETRY_MS;
+    const needed = () => !this.overSent && (this.stopWatch !== null || Date.now() < until);
+    return (await retry(() => rooms.declareWinner(this.o, this.roomId, winner, forfeitBy), needed)) ?? false;
   }
 
   /** 방장만: 상대가 결과를 받을 시간을 두고 방과 코드를 지운다 (씬을 떠난 뒤에도 실행) */

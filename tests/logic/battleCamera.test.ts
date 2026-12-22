@@ -43,3 +43,18 @@ test('touching again stops the glide, and automatic following takes over from it
   run(v, 3);
   expect(v.scrollX).toBe(0);
 });
+
+test('a tap without dragging does not stop the automatic follow, but stop() does', () => {
+  const v = make();
+  v.focus(640);
+  v.update(1 / 60);
+  v.grab(0); v.release(10);
+  run(v, 3);
+  expect(v.scrollX).toBe(0);
+  v.focus(WORLD_W / 2);
+  v.update(1 / 60);
+  v.stop();
+  const at = v.scrollX;
+  run(v, 1);
+  expect(v.scrollX).toBe(at);
+});

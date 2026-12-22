@@ -40,7 +40,8 @@
     "lobby": {
       "$version": {
         ".read": "auth != null",
-        ".write": "auth != null && (!newData.exists() || newData.child('uid').val() === auth.uid)"
+        ".write": "auth != null && $version.matches(/^v[0-9]+$/) && (!newData.exists() || newData.child('uid').val() === auth.uid)",
+        ".validate": "newData.child('roomId').isString() && newData.child('at').isNumber()"
       }
     }
   }

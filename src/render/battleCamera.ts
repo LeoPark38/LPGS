@@ -29,9 +29,14 @@ export class BattleCamera {
     this.apply();
   }
 
-  /** 손으로 잡음: 미끄러지거나 자동으로 따라가던 것을 멈춘다 */
-  grab(nowMs: number): void {
+  /** 그 자리에 멈춘다 */
+  stop(): void {
     this.target = null;
+    this.glide = 0;
+  }
+
+  /** 손으로 잡음: 미끄러지던 것을 멈춘다 (자동으로 따라가던 것은 실제로 끌 때 멈춘다) */
+  grab(nowMs: number): void {
     this.glide = 0;
     this.speed = 0;
     this.lastPanAt = nowMs;
@@ -45,6 +50,7 @@ export class BattleCamera {
 
   /** 손으로 끌기 */
   pan(dx: number, nowMs: number): void {
+    this.target = null;
     const dt = Math.max(1, nowMs - this.lastPanAt) / 1000;
     this.speed = this.speed * 0.4 + (dx / dt) * 0.6;
     this.lastPanAt = nowMs;

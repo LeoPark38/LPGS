@@ -692,16 +692,17 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     const t = m.tanks[m.current];
     if (this.canAct() && Math.hypot(p.x + this.view.scrollX - t.x, p.y - t.y) <= AIM_ZONE) {
       this.aiming = true;
+      this.view.stop(); // 맵이 움직이는 중이면 손가락과 포신이 어긋난다
       this.onPointerMove(p);
     } else if (this.phase === 'aiming') { // 상대가 생각하는 동안에도 둘러볼 수 있다
       this.panFrom = p.x;
-      this.view.grab(this.time.now);
+      this.view.grab(p.event.timeStamp);
     }
   }
 
   private onPointerMove(p: Phaser.Input.Pointer): void {
     if (this.panFrom !== null) {
-      if (p.x !== this.panFrom) this.view.pan(this.panFrom - p.x, this.time.now);
+      if (p.x !== this.panFrom) this.view.pan(this.panFrom - p.x, p.event.timeStamp);
       this.panFrom = p.x;
       return;
     }
@@ -711,10 +712,10 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.lastAngle[m.current] = pointerToAngle(p.x + this.view.scrollX - t.x, p.y - t.y);
   }
 
-  private onPointerUp(): void {
+  private onPointerUp(p: Phaser.Input.Pointer): void {
     this.moveDir = 0;
     this.aiming = false;
-    if (this.panFrom !== null) this.view.release(this.time.now);
+    if (this.panFrom !== null) this.view.release(p.event.timeStamp);
     this.panFrom = null;
     if (this.chargeStart === null) return;
     const power = this.chargePower()!;
