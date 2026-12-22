@@ -27,6 +27,7 @@ export type BattleMode =
 /** waiting: 온라인에서 내 기록을 보내고 서버 응답을 기다리는 중 */
 type Phase = 'loading' | 'overlay' | 'aiming' | 'waiting' | 'flying' | 'over';
 type Protocol = typeof import('../online/protocol');
+interface LastShot { power: number; impact: Vec | null }
 
 const AIM_LINE_MIN = 40, AIM_LINE_MAX = 150; // 포신 방향 점선 길이 (힘이 찰수록 길어짐)
 const STYLES: TerrainStyle[] = ['hills', 'valley', 'mountain'];
@@ -58,6 +59,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   private lastAngle: [number, number] = [45, 135];
   private aiRng = new Rng(0);
   private aiMove: { action: AiAction; left: number } | null = null;
+  /** 플레이어별 지난번 발사 (조준을 고쳐 쏘기 쉽게 표시) */
+  private lastShot: [LastShot | null, LastShot | null] = [null, null];
   /** 애니메이션 중 표시용 위치 (없으면 실제 위치) */
   private displayPos: [Vec | null, Vec | null] = [null, null];
 
@@ -89,6 +92,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.moveDir = 0;
     this.lastAngle = [45, 135];
     this.displayPos = [null, null];
+    this.lastShot = [null, null];
     this.overlay = undefined;
     this.dialog = undefined;
     this.dialogKind = null;
@@ -203,6 +207,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       dialog: !!this.dialog,
       tutorial: this.dialogKind === 'tutorial',
       info: this.hud.getInfo(),
+      lastShot: this.lastShot[m.current],
       turnLabel: this.turnLabel(),
     };
   }
@@ -295,6 +300,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.timer.pause();
     sfx.play('fire');
     const result = m.computeShot(input);
+    this.lastShot[m.current] = { power: input.power, impact: result.impact };
     this.animateShell(result.path, () => {
       const before = m.tanks.map((t) => ({ x: t.x, y: t.y }));
       m.applyShot(result);
@@ -416,6 +422,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       proto.applyRecord(m, rec);
       if (rec.kind === 'shot') {
         const r = rec.result;
+        this.lastShot[rec.by] = { power: rec.input.power, impact: r.impact ?? null };
         this.showImpact(rec.input.weapon, r.impact ?? null, r.damage ?? [0, 0], before);
       }
       this.time.delayedCall(instant ? 0 : 500, () => {
@@ -648,9 +655,17 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       const x = d?.x ?? cur.x, y = (d?.y ?? cur.y) - 40 + Math.sin(this.time.now / 200) * 4;
       this.aimLine.fillStyle(0xffd93d, 1).fillTriangle(x - 9, y - 10, x + 9, y - 10, x, y);
     }
+    // 내 차례: 지난번 착탄 위치에 ✕
+    const last = myTurn ? this.lastShot[m.current] : null;
+    if (last?.impact) {
+      const { x, y } = last.impact, r = 9;
+      this.aimLine.lineStyle(7, 0x000000, 0.6).lineBetween(x - r, y - r, x + r, y + r).lineBetween(x - r, y + r, x + r, y - r);
+      this.aimLine.lineStyle(3, 0xffffff, 1).lineBetween(x - r, y - r, x + r, y + r).lineBetween(x - r, y + r, x + r, y - r);
+    }
     this.hud.update({
       match: m, remaining: this.timer.remaining, selected: this.selected,
       angleDeg: myTurn ? this.lastAngle[m.current] : null, power, turnLabel: this.turnLabel(),
+      lastPower: last?.power ?? null,
     });
   }
 

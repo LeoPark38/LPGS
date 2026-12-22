@@ -184,3 +184,16 @@ test('choosing a shell explains it briefly', async ({ page }) => {
   await click(page, MENU.weaponDrill);
   expect((await state(page))!.info).toContain('굴착탄');
 });
+
+test('your last shot (landing spot and power) is remembered for your next turn', async ({ page }) => {
+  const s = await localBattle(page);
+  const me = s.current;
+  await page.evaluate(() => window.__BOOM__!.fire({ weapon: 'basic', angleDeg: 70, power: 40 }));
+  await page.waitForFunction((n) => window.__BOOM__!.state()!.turnNumber > n && window.__BOOM__!.state()!.phase === 'overlay', s.turnNumber, { timeout: 10_000 });
+  expect((await state(page))!.lastShot).toBeNull(); // 상대 차례에는 상대 기록(없음)
+  await page.evaluate(() => window.__BOOM__!.fire({ weapon: 'basic', angleDeg: 110, power: 35 }));
+  await page.waitForFunction((n) => window.__BOOM__!.state()!.turnNumber > n + 1 && window.__BOOM__!.state()!.phase === 'overlay', s.turnNumber, { timeout: 10_000 });
+  const back = (await state(page))!;
+  expect(back.current).toBe(me);
+  expect(back.lastShot?.power).toBe(40);
+});

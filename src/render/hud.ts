@@ -31,6 +31,8 @@ export interface HudState {
   power: number | null;
   /** "내 차례" 같은 안내 (빈 문자열이면 숨김) */
   turnLabel: string;
+  /** 지난번에 쏜 힘 (게이지에 눈금으로 표시) */
+  lastPower: number | null;
 }
 
 interface Button { bg: Phaser.GameObjects.Rectangle; label: Phaser.GameObjects.Text; enabled: boolean }
@@ -138,6 +140,10 @@ export class Hud {
     if (s.angleDeg !== null) {
       g.fillStyle(0x000000, 0.5).fillRect(GAUGE_X, BOTTOM_Y + 4, GAUGE_W, 22);
       if (s.power !== null) g.fillStyle(0xff6b3d, 1).fillRect(GAUGE_X + 2, BOTTOM_Y + 6, (GAUGE_W - 4) * (s.power / 100), 18);
+      if (s.lastPower !== null) { // 지난번 힘: 흰 눈금
+        const lx = GAUGE_X + 2 + (GAUGE_W - 4) * (s.lastPower / 100);
+        g.fillStyle(0xffffff, 1).fillRect(lx - 2, BOTTOM_Y, 4, 30);
+      }
     }
 
     const active = this.inputEnabled && match.winner === null;
