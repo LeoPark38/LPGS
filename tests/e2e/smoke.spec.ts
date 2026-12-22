@@ -431,8 +431,8 @@ test('touching the tank to aim stops a map that is still gliding', async ({ page
       for (const t = performance.now(); performance.now() - t < 10;);
     };
     send('mousedown', 640, 1);
-    for (let i = 1; i <= 4; i++) send('mousemove', 640 - d * 40 * i, 1);
-    send('mouseup', 640 - d * 160, 0);
+    for (let i = 1; i <= 4; i++) send('mousemove', 640 - d * 15 * i, 1); // 탱크가 화면 안에 남을 만큼만
+    send('mouseup', 640 - d * 60, 0);
   }, dir);
   expect((await state(page))!.camMoving).toBe(true);
   const cam = (await state(page))!.camX;
@@ -620,4 +620,21 @@ test('two hands: lifting one move button keeps the other one moving', async ({ b
   expect(await x()).toBeLessThan(before - 5);
   await touch('touchCancel', []);
   await ctx.close();
+});
+
+test('on a slow phone the turn clock still follows real time', async ({ page }) => {
+  await page.addInitScript(() => { // 초당 20장만 그리는 폰
+    window.requestAnimationFrame = (cb) => window.setTimeout(() => cb(performance.now()), 50);
+    window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+  });
+  await localBattle(page);
+  await click(page, MENU.overlayTap);
+  const { game, real } = await page.evaluate(async () => {
+    const left = () => window.__BOOM__!.state()!.remaining;
+    const from = left(), t0 = performance.now();
+    await new Promise((r) => setTimeout(r, 2000));
+    return { game: from - left(), real: (performance.now() - t0) / 1000 };
+  });
+  expect(game).toBeGreaterThan(real * 0.8);
+  expect(game).toBeLessThan(real * 1.2);
 });
