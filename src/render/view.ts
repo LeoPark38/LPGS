@@ -15,7 +15,9 @@ export function viewWidthFor(parentW: number, parentH: number): number {
 export function fitGameToParent(game: Phaser.Game, parent: HTMLElement): void {
   new ResizeObserver(() => {
     const w = viewWidthFor(parent.clientWidth, parent.clientHeight);
+    game.scale.getParentBounds(); // Phaser가 기억하는 부모 크기를 먼저 갱신해야 새 크기에 맞춰진다 (창 크기는 그대로고 안전 영역만 바뀔 때)
     if (w !== game.scale.width) game.scale.setGameSize(w, WORLD_H);
+    else game.scale.refresh();
   }).observe(parent);
 }
 
@@ -61,6 +63,7 @@ export class PinnedUi {
 
   pin<T extends Pinned>(obj: T, side: Side): T {
     fixToScreen(obj);
+    this.items = this.items.filter((i) => i.obj.active); // 닫힌 창은 잊는다
     this.items.push({ obj, x: obj.x, side });
     obj.x += this.offset(side);
     return obj;

@@ -347,3 +347,53 @@ test('a slow online start abandoned with back does not disturb the next battle',
   expect(s.connectError).toBe(false);
   expect(s.phase).toBe('overlay');
 });
+
+// ---- 넓은 맵 검토에서 나온 문제 ----
+test('the game refits when only the safe area changes', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 800, height: 360 } });
+  const page = await ctx.newPage();
+  await openTitle(page);
+  const rects = () => page.evaluate(() => ['canvas', '#app'].map((q) => { const r = document.querySelector(q)!.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }));
+  const inset = (css: string) => page.evaluate((c) => { document.getElementById('app')!.style.inset = c; }, css);
+  for (const css of ['0px 40px 24px 40px', '0px']) { // 시스템 막대가 나타났다가 사라짐 (창 크기는 그대로)
+    await inset(css);
+    await page.waitForTimeout(900);
+    const [canvas, app] = await rects();
+    for (const k of ['x', 'y', 'w', 'h'] as const) expect(Math.abs(canvas[k] - app[k])).toBeLessThan(3);
+  }
+  await ctx.close();
+});
+
+test('the map stops following the finger when a dialog opens', async ({ page }) => {
+  await localBattle(page);
+  await click(page, MENU.overlayTap);
+  await settled(page);
+  await page.mouse.move(700, 200);
+  await page.mouse.down();
+  await page.mouse.move(650, 200);
+  await page.evaluate(() => window.__BOOM__!.back());
+  const before = (await state(page))!.camX;
+  for (const x of [300, 1100]) { // 맵 끝에 있어도 한쪽으로는 움직일 수 있으니 양쪽으로
+    await page.mouse.move(x, 200, { steps: 3 });
+    await page.waitForTimeout(150);
+    expect((await state(page))!.camX).toBe(before);
+  }
+  await page.mouse.up();
+});
+
+test('edge arrow jumps to the off-screen tank, and pressing fire comes back to mine', async ({ page }) => {
+  await localBattle(page);
+  await click(page, MENU.overlayTap);
+  const { s } = await settled(page);
+  const other = s.tanks[1 - s.current].x, mine = s.tanks[s.current].x;
+  const inView = (x: number, cam: number) => x > cam && x < cam + 1280;
+  expect(inView(other, s.camX)).toBe(false);
+  await click(page, { x: other > mine ? 1255 : 25, y: 330 });
+  expect(inView(other, (await settled(page)).s.camX)).toBe(true);
+  await page.mouse.move(MENU.fire.x, MENU.fire.y);
+  await page.mouse.down();
+  const back = (await settled(page)).s;
+  expect(inView(mine, back.camX)).toBe(true);
+  expect(back.power).not.toBeNull();
+  await page.mouse.up();
+});
