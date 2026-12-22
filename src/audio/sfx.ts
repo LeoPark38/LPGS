@@ -1,5 +1,5 @@
 // 임시 효과음: 파일 없이 WebAudio로 만든다. 디자인 교체 때 실제 소리 파일로 바꾼다.
-type SfxName = 'fire' | 'boom' | 'win';
+type SfxName = 'fire' | 'boom' | 'hit' | 'turn' | 'tick' | 'win' | 'lose';
 const STORAGE_KEY = 'boomcrash.muted';
 
 let ctx: AudioContext | null = null;
@@ -58,6 +58,10 @@ export const sfx = {
     if (!ac) return;
     if (name === 'fire') tone(ac, 'square', 220, 90, 0.18, 0.15);
     else if (name === 'boom') { noise(ac, 0.5, 0.4); tone(ac, 'sine', 120, 40, 0.5, 0.4); }
+    else if (name === 'hit') { tone(ac, 'square', 880, 440, 0.15, 0.12); tone(ac, 'square', 660, 220, 0.2, 0.12, 0.08); }
+    else if (name === 'turn') { tone(ac, 'triangle', 660, 660, 0.1, 0.15); tone(ac, 'triangle', 880, 880, 0.14, 0.15, 0.1); }
+    else if (name === 'tick') tone(ac, 'sine', 1000, 1000, 0.06, 0.15);
+    else if (name === 'lose') { [440, 370, 294].forEach((f, i) => tone(ac, 'triangle', f, f, 0.25, 0.2, i * 0.2)); }
     else { [523, 659, 784, 1047].forEach((f, i) => tone(ac, 'triangle', f, f, 0.18, 0.2, i * 0.15)); }
   },
 };

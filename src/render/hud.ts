@@ -34,6 +34,10 @@ export interface HudState {
   turnLabel: string;
   /** 지난번에 쏜 힘 (게이지에 눈금으로 표시) */
   lastPower: number | null;
+  /** 손을 떼면 발사가 취소되는 상태 */
+  cancelling: boolean;
+  /** 내 차례 시간이 얼마 안 남음 */
+  hurry: boolean;
 }
 
 interface Button { bg: Phaser.GameObjects.Rectangle; label: Phaser.GameObjects.Text; enabled: boolean }
@@ -134,14 +138,14 @@ export class Hud {
 
     const arrow = match.wind > 0 ? '→' : match.wind < 0 ? '←' : '·';
     this.wind.setText(`바람 ${arrow} ${Math.abs(match.wind)}`);
-    this.timer.setText(`⏱ ${Math.ceil(s.remaining)}`);
+    this.timer.setText(`⏱ ${Math.ceil(s.remaining)}`).setColor(s.hurry ? '#ff5a5a' : COLORS.uiText);
     this.turn.setText(s.turnLabel);
-    this.aim.setText(s.angleDeg === null ? '' : `각도 ${Math.round(s.angleDeg)}°${s.power === null ? '' : `  힘 ${s.power}`}`);
+    this.aim.setText(s.cancelling ? '손을 떼면 취소' : s.angleDeg === null ? '' : `각도 ${Math.round(s.angleDeg)}°${s.power === null ? '' : `  힘 ${s.power}`}`);
     // 힘 게이지: 누르고 있는 동안 차오른다
     if (s.angleDeg !== null) {
       const gx = GAUGE_X + right;
       g.fillStyle(0x000000, 0.5).fillRect(gx, BOTTOM_Y + 4, GAUGE_W, 22);
-      if (s.power !== null) g.fillStyle(0xff6b3d, 1).fillRect(gx + 2, BOTTOM_Y + 6, (GAUGE_W - 4) * (s.power / 100), 18);
+      if (s.power !== null) g.fillStyle(s.cancelling ? 0x888888 : 0xff6b3d, 1).fillRect(gx + 2, BOTTOM_Y + 6, (GAUGE_W - 4) * (s.power / 100), 18);
       if (s.lastPower !== null) { // 지난번 힘: 흰 눈금
         const lx = gx + 2 + (GAUGE_W - 4) * (s.lastPower / 100);
         g.fillStyle(0xffffff, 1).fillRect(lx - 2, BOTTOM_Y, 4, 30);

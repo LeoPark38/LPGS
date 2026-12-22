@@ -424,10 +424,16 @@ test('touching the tank to aim stops a map that is still gliding', async ({ page
   await click(page, MENU.overlayTap);
   const { s } = await settled(page);
   const t = s.tanks[s.current], dir = t.x < WORLD_W / 2 ? 1 : -1; // 맵이 더 움직일 수 있는 쪽으로 넘긴다
-  await page.mouse.move(640, 200);
-  await page.mouse.down();
-  for (let i = 1; i <= 4; i++) await page.mouse.move(640 - dir * 40 * i, 200);
-  await page.mouse.up();
+  await page.evaluate((d) => { // 컴퓨터가 바빠도 늘 같은 빠르기로 휙 넘기도록 화면 안에서 직접 보낸다
+    const canvas = document.querySelector('canvas')!;
+    const send = (type: string, x: number, buttons: number) => {
+      canvas.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: 200, buttons, bubbles: true }));
+      for (const t = performance.now(); performance.now() - t < 10;);
+    };
+    send('mousedown', 640, 1);
+    for (let i = 1; i <= 4; i++) send('mousemove', 640 - d * 40 * i, 1);
+    send('mouseup', 640 - d * 160, 0);
+  }, dir);
   expect((await state(page))!.camMoving).toBe(true);
   const cam = (await state(page))!.camX;
   await page.mouse.move(t.x - cam, t.y - 60);
@@ -438,4 +444,66 @@ test('touching the tank to aim stops a map that is still gliding', async ({ page
   expect(a.camMoving).toBe(false);
   expect(b.camX).toBe(a.camX);
   await page.mouse.up();
+});
+
+// ---- 발사 취소, 시간 임박, 기록, 진동 설정 ----
+test('sliding the finger off the fire button cancels the shot', async ({ page }) => {
+  await localBattle(page);
+  await click(page, MENU.overlayTap);
+  const { s } = await settled(page);
+  const charge = async () => {
+    await page.mouse.move(MENU.fire.x, MENU.fire.y);
+    await page.mouse.down();
+    await page.waitForFunction(() => (window.__BOOM__!.state()!.power ?? 0) > 15);
+  };
+  await charge();
+  await page.mouse.move(MENU.fire.x - 60, MENU.fire.y - 40); // 조금 밀린 것은 취소가 아니다
+  expect((await state(page))!.cancelling).toBe(false);
+  await page.mouse.move(MENU.fire.x - 100, MENU.fire.y - 250, { steps: 3 });
+  expect((await state(page))!.cancelling).toBe(true);
+  await page.screenshot({ path: 'test-results/cancel.png' });
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  const after = (await state(page))!;
+  expect([after.phase, after.turnNumber, after.power]).toEqual(['aiming', s.turnNumber, null]);
+  await charge();
+  await page.mouse.up(); // 버튼 위에서 떼면 발사
+  await page.waitForFunction(() => window.__BOOM__!.state()!.phase === 'flying');
+});
+
+test('the last seconds of my turn are highlighted', async ({ page }) => {
+  await page.goto('/?turnSec=7');
+  await page.waitForFunction(() => window.__BOOM__?.scene() === 'Title');
+  await page.evaluate(() => window.__BOOM__!.startBattle({ kind: 'local' }, 11));
+  await page.waitForFunction(() => window.__BOOM__!.state()?.phase === 'overlay');
+  await click(page, MENU.overlayTap);
+  await page.waitForFunction(() => window.__BOOM__!.state()!.phase === 'aiming');
+  expect((await state(page))!.hurry).toBe(false);
+  await page.waitForFunction(() => window.__BOOM__!.state()!.remaining < 4.5);
+  expect((await state(page))!.hurry).toBe(true);
+});
+
+test('the result screen shows turns and hits of the match', async ({ page }) => {
+  await localBattle(page);
+  for (let i = 0; i < 12 && (await page.evaluate(() => window.__BOOM__!.scene())) === 'Battle'; i++) {
+    await page.waitForFunction(() => window.__BOOM__!.scene() === 'Result' || window.__BOOM__!.state()?.phase === 'overlay', null, { timeout: 15_000 });
+    await page.evaluate(() => window.__BOOM__!.fire({ weapon: 'basic', angleDeg: 90, power: 6 })); // 자기 머리 위로
+  }
+  await page.waitForFunction(() => window.__BOOM__!.scene() === 'Result', null, { timeout: 15_000 });
+  const r = await page.evaluate(() => window.__BOOM__!.resultState());
+  expect(r!.stats!.shots[0] + r!.stats!.shots[1]).toBe(r!.stats!.turns);
+  expect(r!.stats!.hits).toEqual([0, 0]);
+  await page.screenshot({ path: 'test-results/result-stats.png' });
+});
+
+test('vibration can be turned off and stays off', async ({ page }) => {
+  await openTitle(page);
+  await click(page, MENU.vibration);
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => localStorage.getItem('boomcrash.noVibration'))).toBe('1');
+  await page.reload();
+  await page.waitForFunction(() => window.__BOOM__?.scene() === 'Title');
+  await page.screenshot({ path: 'test-results/title.png' });
+  await click(page, MENU.vibration);
+  expect(await page.evaluate(() => localStorage.getItem('boomcrash.noVibration'))).toBe('0');
 });

@@ -11,6 +11,7 @@ export const MENU = {
   online: { x: 640, y: 425 },
   friend: { x: 640, y: 520 },
   sound: { x: 1140, y: 60 },
+  vibration: { x: 1140, y: 136 },
   easy: { x: 520, y: 330 },
   normal: { x: 760, y: 330 },
   localPlay: { x: 520, y: 520 },

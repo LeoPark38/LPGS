@@ -3,7 +3,7 @@ import type { BattleMode, BattleScene } from './scenes/BattleScene';
 import type { LobbyScene } from './scenes/LobbyScene';
 import type { TitleScene } from './scenes/TitleScene';
 import type { ResultScene } from './scenes/ResultScene';
-import type { ShotInput, Winner } from './logic/types';
+import type { MatchStats, ShotInput, Winner } from './logic/types';
 import { devOverrides } from './config/devOverrides';
 import { handleBack } from './platform/back';
 import { ONLINE } from './config/balance';
@@ -20,7 +20,7 @@ declare global {
       lobbyState(): { phase: string; code: string | null } | null;
       back(): void;
       titleState(): { resumeShown: boolean } | null;
-      resultState(): { winner: Winner; forfeitBy: 0 | 1 | null } | null;
+      resultState(): { winner: Winner; forfeitBy: 0 | 1 | null; stats: MatchStats | null } | null;
     };
   }
 }

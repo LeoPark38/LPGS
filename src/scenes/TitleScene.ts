@@ -3,6 +3,7 @@ import { setupMenuView } from '../render/view';
 import { addButton, toast, type MenuButton } from '../render/button';
 import { BTN } from './layout';
 import { sfx } from '../audio/sfx';
+import { vibrate, vibration } from '../platform/haptics';
 import { clearSession, loadSession } from '../online/session';
 import { onlineConfigured } from '../online/firebase';
 import { exitApp, type BackHandler } from '../platform/back';
@@ -57,6 +58,13 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
     const sound = addButton(this, MENU.sound.x, MENU.sound.y, soundLabel(), () => {
       sfx.setMuted(!sfx.muted);
       sound.setLabel(soundLabel());
+    }, 240, 64);
+
+    const vibrationLabel = () => (vibration.off ? '📴 진동 꺼짐' : '📳 진동 켜짐');
+    const vib = addButton(this, MENU.vibration.x, MENU.vibration.y, vibrationLabel(), () => {
+      vibration.setOff(!vibration.off);
+      vibrate('light'); // 켰을 때 바로 느껴지게
+      vib.setLabel(vibrationLabel());
     }, 240, 64);
 
     this.input.on('pointerdown', () => sfx.unlock());

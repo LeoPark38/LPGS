@@ -108,7 +108,7 @@ test('opponent disconnect leads to forfeit win', async ({ browser }) => {
   const [ma, mb] = [(await state(a)).me, (await state(b)).me];
   await b.context().close();
   await a.waitForFunction(() => window.__BOOM__!.scene() === 'Result', null, { timeout: 40_000 });
-  expect(await a.evaluate(() => window.__BOOM__!.resultState())).toEqual({ winner: ma, forfeitBy: mb });
+  expect(await a.evaluate(() => window.__BOOM__!.resultState())).toMatchObject({ winner: ma, forfeitBy: mb });
 });
 
 test('turn timeout passes the turn on both screens', async ({ browser }) => {
@@ -164,7 +164,7 @@ test('resuming a decided match without a server result shows the real result', a
   await a.waitForFunction(() => window.__BOOM__!.titleState()?.resumeShown === true, null, { timeout: 15_000 });
   await click(a, MENU.resume);
   await a.waitForFunction(() => window.__BOOM__!.scene() === 'Result', null, { timeout: 15_000 });
-  expect(await a.evaluate(() => window.__BOOM__!.resultState())).toEqual({ winner: bSeat, forfeitBy: null });
+  expect(await a.evaluate(() => window.__BOOM__!.resultState())).toMatchObject({ winner: bSeat, forfeitBy: null });
 });
 
 test('a player who was away when the room was cleaned up is not stuck', async ({ browser }) => {

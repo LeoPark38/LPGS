@@ -5,7 +5,7 @@ import { simulateShot } from '../logic/physics';
 import { Rng } from '../logic/rng';
 import { shotNote } from '../logic/shotNote';
 import { TurnTimer } from '../logic/turnTimer';
-import type { PlayerIndex, ShotInput, TankState, TerrainStyle, Vec, WeaponId, Winner } from '../logic/types';
+import type { MatchStats, PlayerIndex, ShotInput, TankState, TerrainStyle, Vec, WeaponId, Winner } from '../logic/types';
 import type { OnlineBattle } from '../online/onlineBattle';
 import type { TurnRecord } from '../online/protocol';
 import { clearSession } from '../online/session';
@@ -37,6 +37,9 @@ interface LastShot { power: number; impact: Vec | null; note: string }
 const AIM_LINE = 110; // 포신 방향 점선 길이
 /** 내 탱크에서 이 안쪽을 누르면 각도 조절, 바깥을 끌면 맵 둘러보기 */
 const AIM_ZONE = 140;
+/** [발사]를 누른 손가락이 버튼에서 왼쪽이나 위로 이만큼 벗어나면 발사 취소 */
+const CANCEL_DX = 190, CANCEL_DY = 150;
+const HURRY_SEC = 5; // 내 차례 시간이 이만큼 남으면 빨갛게 + 똑딱 소리
 const STYLES: TerrainStyle[] = ['hills', 'valley', 'mountain'];
 const OPPONENT_MOVE_MS = 400;
 const AFTER_IMPACT_MS = 1100; // 터진 곳을 보고 나서 다음 차례로
@@ -68,6 +71,10 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   private aiming = false;
   /** [발사]를 누르고 있는 동안: 누르기 시작한 시각(ms) */
   private chargeStart: number | null = null;
+  /** 힘을 모으다가 손가락을 버튼 밖으로 밀어 둔 상태: 떼면 취소 */
+  private cancelling = false;
+  private lastTick = 0;
+  private stats: MatchStats = newStats();
   private moveDir: -1 | 0 | 1 = 0;
   private lastAngle: [number, number] = [45, 135];
   private aiRng = new Rng(0);
@@ -110,6 +117,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.aiming = false;
     this.panFrom = null;
     this.chargeStart = null;
+    this.cancelling = false;
+    this.stats = newStats();
     this.moveDir = 0;
     this.lastAngle = [45, 135];
     this.displayPos = [null, null];
@@ -172,7 +181,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       onWeapon: (w) => { this.selected = w; this.hud.flashInfo(`${WEAPONS[w].name}: ${WEAPONS[w].desc}`); },
       onMoveStart: (dir) => { if (this.canAct()) this.moveDir = dir; },
       onMoveEnd: () => { this.moveDir = 0; },
-      onFireDown: () => { if (this.canAct()) { this.moveDir = 0; this.chargeStart = this.time.now; this.focusCurrent(); } }, // 상대를 보고 있었어도 내 탱크로
+      onFireDown: () => { if (this.canAct()) { this.moveDir = 0; this.cancelling = false; this.chargeStart = this.time.now; this.focusCurrent(); } }, // 상대를 보고 있었어도 내 탱크로
     });
     this.ui.pin(addButton(this, MENU.exit.x, MENU.exit.y, '나가기', () => this.confirmExit(), 120, 60), 'left');
     this.ui.pin(addButton(this, MENU.help.x, MENU.help.y, '?', () => this.showTutorial(), 64, 60), 'left');
@@ -183,7 +192,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.input.on('pointerupoutside', this.onPointerUp, this); // 화면 밖에서 손을 떼도 발사·조준 종료
     // 시스템이 터치를 가져가면(알림창, 가장자리 쓸기 등) 또는 앱이 가려지면 쏘지 않고 힘 모으기만 취소한다.
     // Phaser 는 touchcancel 을 손 뗌으로 처리하므로, 그보다 먼저(캡처 단계) 받아서 취소해 둔다.
-    const cancelCharge = () => { this.chargeStart = null; this.aiming = false; this.panFrom = null; };
+    const cancelCharge = () => { this.chargeStart = null; this.cancelling = false; this.aiming = false; this.panFrom = null; };
     const onHidden = () => { if (document.hidden) cancelCharge(); };
     window.addEventListener('touchcancel', cancelCharge, { capture: true });
     document.addEventListener('visibilitychange', onHidden);
@@ -230,6 +239,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       m.skipTurn();
       this.startTurn();
     }
+    this.tickHurry();
     this.view.update(dt);
     this.render();
   }
@@ -241,6 +251,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     return {
       current: m.current, hp: [m.tanks[0].hp, m.tanks[1].hp] as [number, number], winner: m.winner, turnNumber: m.turnNumber,
       phase: this.phase, remaining: this.timer.remaining, selected: this.selected,
+      cancelling: this.cancelling, hurry: this.hurry(),
       angle: this.lastAngle[m.current], power: this.chargePower(),
       tanks: m.tanks.map((t) => ({ x: t.x, y: t.y, fuel: t.fuel, ammo: { ...t.ammo } })),
       me: this.mode.kind === 'online' ? this.mode.me : null,
@@ -267,6 +278,18 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     if (this.phase === 'overlay') this.hideOverlay();
   }
 
+  /** 내 차례 시간이 얼마 안 남았는지 */
+  private hurry(): boolean {
+    return this.canAct() && this.timer.remaining <= HURRY_SEC;
+  }
+
+  /** 남은 5초 동안 1초마다 똑딱 */
+  private tickHurry(): void {
+    const sec = this.hurry() ? Math.ceil(this.timer.remaining) : 0;
+    if (sec > 0 && sec !== this.lastTick) sfx.play('tick');
+    this.lastTick = sec;
+  }
+
   // ---- 턴 진행 ----
   protected startTurn(): void {
     const m = this.match!;
@@ -279,6 +302,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.selected = 'basic'; // 같은 폰 대전에서 앞 사람이 고른 포탄이 넘어가지 않게
     const last = this.lastShot[m.current];
     this.hint.setText(last ? `지난번: 힘 ${last.power} → ${last.note}` : HINT);
+    if (this.mode.kind !== 'local' && this.isHumanTurn()) sfx.play('turn'); // 같은 폰은 덮개가 알려 준다
     if (this.mode.kind === 'online') {
       this.turnStartedAt = Date.now();
       this.skipSent = false;
@@ -340,6 +364,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.aiming = false;
     this.panFrom = null;
     this.chargeStart = null;
+    this.cancelling = false;
     this.moveDir = 0;
   }
 
@@ -379,9 +404,15 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     });
   }
 
+  private countShot(by: PlayerIndex, damage: [number, number]): void {
+    this.stats.shots[by]++;
+    if (damage[by === 0 ? 1 : 0] > 0) this.stats.hits[by]++;
+  }
+
   /** 포탄을 적용하기 전에 부른다 (탱크 위치가 쏠 때 기준) */
   private rememberShot(by: PlayerIndex, power: number, impact: Vec | null, damage: [number, number]): void {
     const foe = by === 0 ? 1 : 0, { tanks } = this.match!;
+    this.countShot(by, damage);
     this.lastShot[by] = { power, impact, note: shotNote(tanks[by].x, tanks[foe].x, impact, damage[foe]) };
   }
 
@@ -407,6 +438,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       explosion(this, impact.x, impact.y, WEAPONS[weapon].radius);
       if (damage.every((d) => d === 0)) this.floatText(impact.x, impact.y - 40, '빗나감', '#ffffff');
     }
+    if (damage.some((d) => d > 0)) sfx.play('hit');
     if (damage.some((d, i) => d > 0 && this.isMine(i))) vibrate('heavy'); // 내 탱크가 맞았을 때
     damage.forEach((d, i) => {
       const t = m.tanks[i];
@@ -429,8 +461,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
 
   private finish(winner: Winner): void {
     this.phase = 'over';
-    sfx.play('win');
-    this.time.delayedCall(1000, () => this.scene.start('Result', { winner, mode: this.mode, forfeitBy: null }));
+    this.showResult(winner, null);
   }
 
   // ---- 온라인 ----
@@ -448,6 +479,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
           if (!current()) return;
           loading.destroy();
           this.setupBattle(proto.replay(room.setup, records));
+          for (const r of records) if (r.kind === 'shot') this.countShot(r.by, r.result.damage ?? [0, 0]); // 다시 접속했을 때
           if (room.winner !== null) this.phase = 'over'; // 결과는 onOver 로 온다
           else if (this.match!.winner !== null) this.onOnlineMatchDecided(this.match!.winner); // 결과 기록 전에 끊겼던 판
           else this.startTurn();
@@ -560,8 +592,14 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.phase = 'over';
     this.lockInputIfReady();
     clearSession();
-    sfx.play('win');
-    this.time.delayedCall(1000, () => this.scene.start('Result', { winner, mode: this.mode, forfeitBy }));
+    this.showResult(winner, forfeitBy);
+  }
+
+  private showResult(winner: Winner, forfeitBy: PlayerIndex | null): void {
+    const lost = this.mode.kind !== 'local' && (winner === 0 || winner === 1) && !this.isMine(winner);
+    sfx.play(lost ? 'lose' : 'win');
+    const stats = { ...this.stats, turns: this.match?.turnNumber ?? 0 };
+    this.time.delayedCall(1000, () => this.scene.start('Result', { winner, mode: this.mode, forfeitBy, stats }));
   }
 
   private lockInputIfReady(): void {
@@ -653,7 +691,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     const title = this.add.text(UI_W / 2, 110, '조작 방법', textStyle(48, '#ffd93d')).setOrigin(0.5);
     const lines = [
       '① 내 탱크 근처(흰 원)를 누르고 끌면  →  포신 각도가 바뀌어요',
-      '② [발사]를 누르고 있으면 힘이 차올라요  →  떼는 순간 발사!',
+      '② [발사]를 누르고 있으면 힘이 차올라요  →  떼면 발사, 밖으로 밀면 취소',
       '③ 그 밖의 곳을 좌우로 끌면  →  맵을 둘러볼 수 있어요',
       '④ ◀ ▶ 이동 (노란 막대 = 연료) · 포탄은 아래 버튼 · 바람을 보세요',
     ];
@@ -701,6 +739,10 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   }
 
   private onPointerMove(p: Phaser.Input.Pointer): void {
+    if (this.chargeStart !== null) {
+      this.cancelling = p.x < MENU.fire.x + this.ui.offset('right') - CANCEL_DX || p.y < MENU.fire.y - CANCEL_DY;
+      return;
+    }
     if (this.panFrom !== null) {
       if (p.x !== this.panFrom) this.view.pan(this.panFrom - p.x, p.event.timeStamp);
       this.panFrom = p.x;
@@ -720,6 +762,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     if (this.chargeStart === null) return;
     const power = this.chargePower()!;
     this.chargeStart = null;
+    if (this.cancelling) { this.cancelling = false; return; }
     if (this.canAct()) this.fire({ weapon: this.selected, angleDeg: this.lastAngle[this.match!.current], power });
   }
 
@@ -797,7 +840,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.hud.update({
       match: m, remaining: this.timer.remaining, selected: this.selected,
       angleDeg: myTurn ? this.lastAngle[m.current] : null, power, turnLabel: this.turnLabel(),
-      lastPower: last?.power ?? null,
+      lastPower: last?.power ?? null, cancelling: this.cancelling, hurry: this.hurry(),
     });
   }
 
@@ -838,6 +881,10 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     if (this.mode.kind === 'online') return this.mode.me === 0 ? ['나', '상대'] : ['상대', '나'];
     return ['플레이어 1', '플레이어 2'];
   }
+}
+
+function newStats(): MatchStats {
+  return { turns: 0, shots: [0, 0], hits: [0, 0] };
 }
 
 function textStyle(size: number, color = COLORS.uiText): Phaser.Types.GameObjects.Text.TextStyle {

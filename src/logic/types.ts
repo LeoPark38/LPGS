@@ -21,4 +21,6 @@ export interface TankState {
 }
 
 export interface MatchSetup { seed: number; style: TerrainStyle; firstPlayer: PlayerIndex }
+/** 결과 화면에 보여 줄 판 기록 */
+export interface MatchStats { turns: number; shots: [number, number]; hits: [number, number] }
 export type Winner = PlayerIndex | 'draw' | null;
