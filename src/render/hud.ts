@@ -25,6 +25,8 @@ export interface HudHandlers {
 
 export interface HudState {
   match: Match;
+  /** 아래쪽 버튼·연료에 보여 줄 탱크: 상대 차례에도 내 것 */
+  mine: 0 | 1;
   remaining: number;
   selected: WeaponId;
   /** 내 차례일 때 포신 각도 */
@@ -120,7 +122,7 @@ export class Hud {
 
   update(s: HudState): void {
     const { match } = s;
-    const cur = match.tanks[match.current];
+    const mine = match.tanks[s.mine];
 
     // 체력바: 현재 차례 쪽 테두리 강조
     const g = this.bars.clear();
@@ -135,7 +137,7 @@ export class Hud {
     // 연료바
     const fy = BOTTOM_Y - 10;
     g.fillStyle(0x000000, 0.5).fillRect(FUEL_X, fy, FUEL_W, 20);
-    g.fillStyle(0xffd93d, 1).fillRect(FUEL_X + 2, fy + 2, (FUEL_W - 4) * (cur.fuel / FUEL_MAX), 16);
+    g.fillStyle(0xffd93d, 1).fillRect(FUEL_X + 2, fy + 2, (FUEL_W - 4) * (mine.fuel / FUEL_MAX), 16);
 
     const arrow = match.wind > 0 ? '→' : match.wind < 0 ? '←' : '·';
     this.wind.setText(`바람 ${arrow} ${Math.abs(match.wind)}`);
@@ -154,15 +156,18 @@ export class Hud {
     }
 
     const active = this.inputEnabled && match.winner === null;
-    this.moves.forEach((b) => this.setButton(b, active && cur.fuel > 0, false));
+    this.moves.forEach((b) => this.setButton(b, active && mine.fuel > 0, false));
     this.setButton(this.fireButton, active, s.power !== null);
     this.fireButton.label.setText(s.cancelling ? '취소' : '발사');
     for (const w of WEAPON_IDS) {
-      const ammo = cur.ammo[w];
+      const ammo = mine.ammo[w];
       this.weapons[w].label.setText(`${WEAPONS[w].name} ${ammo === -1 ? '∞' : ammo}`);
       this.setButton(this.weapons[w], active && match.canFire(w), s.selected === w);
     }
   }
+
+  /** 테스트용: 포탄 버튼에 적힌 글자 */
+  weaponLabels(): string[] { return WEAPON_IDS.map((w) => this.weapons[w].label.text); }
 
   private button(scene: Phaser.Scene, side: 'left' | 'center' | 'right', x: number, y: number, w: number, h: number, label: string): Button {
     const bg = this.ui.pin(scene.add.rectangle(x, y, w, h, COLORS.ui, 0.75).setStrokeStyle(2, 0xffffff, 0.6).setInteractive(), side);

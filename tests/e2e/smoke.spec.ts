@@ -638,3 +638,16 @@ test('on a slow phone the turn clock still follows real time', async ({ page }) 
   expect(game).toBeGreaterThan(real * 0.8);
   expect(game).toBeLessThan(real * 1.2);
 });
+
+test('the weapon buttons keep showing my shells during the computer turn', async ({ page }) => {
+  await openTitle(page);
+  await page.evaluate(() => window.__BOOM__!.startBattle({ kind: 'ai', difficulty: 'easy' }, 1234));
+  await page.waitForFunction(() => { const s = window.__BOOM__!.state(); return s?.phase === 'aiming' && s.current === 0; }, null, { timeout: 20_000 });
+  await page.evaluate(() => window.__BOOM__!.fire({ weapon: 'drill', angleDeg: 90, power: 20 }));
+  await page.waitForFunction(() => { const s = window.__BOOM__!.state()!; return s.current === 1 && s.phase === 'aiming'; }, null, { timeout: 15_000 });
+  await page.waitForTimeout(100);
+  const s = (await state(page))!;
+  expect(s.current).toBe(1);
+  expect(s.tanks[1].ammo.drill).toBe(2);
+  expect(s.weaponLabels[2]).toContain('1');
+});

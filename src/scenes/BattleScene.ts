@@ -276,6 +276,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       dialog: !!this.dialog,
       tutorial: this.dialogKind === 'tutorial',
       info: this.hud.getInfo(),
+      weaponLabels: this.hud.weaponLabels(),
       lastShot: this.lastShot[m.current],
       connectError: this.connectError,
       turnLabel: this.turnLabel(),
@@ -889,7 +890,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       this.aimLine.lineStyle(3, 0xffffff, 1).lineBetween(x - r, y - r, x + r, y + r).lineBetween(x - r, y + r, x + r, y - r);
     }
     this.hud.update({
-      match: m, remaining: this.timer.remaining, selected: this.selected,
+      match: m, mine: this.mode.kind === 'online' ? this.mode.me : this.mode.kind === 'ai' ? 0 : m.current,
+      remaining: this.timer.remaining, selected: this.selected,
       angleDeg: myTurn ? this.lastAngle[m.current] : null, power, turnLabel: this.turnLabel(),
       lastPower: last?.power ?? null, cancelling: this.cancelling, hurry: this.hurry(),
     });
