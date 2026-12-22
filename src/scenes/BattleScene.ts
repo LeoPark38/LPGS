@@ -62,6 +62,9 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   private displayPos: [Vec | null, Vec | null] = [null, null];
 
   // ---- 온라인 ----
+  private dialogKind: 'tutorial' | 'leave' | null = null;
+  /** 창을 닫을 때 할 일 (첫 조작 안내를 닫으면 게임 시작) */
+  private dialogOnClose: (() => void) | null = null;
   private online: OnlineBattle | null = null;
   private proto: Protocol | null = null;
   private pending: TurnRecord[] = [];
@@ -88,6 +91,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.displayPos = [null, null];
     this.overlay = undefined;
     this.dialog = undefined;
+    this.dialogKind = null;
+    this.dialogOnClose = null;
     this.aiRng = new Rng(this.seed ^ 0x5bd1e995);
     this.aiMove = null;
     this.online = null;
@@ -117,7 +122,9 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     const style = STYLES[rng.int(0, STYLES.length - 1)];
     const firstPlayer = rng.int(0, 1) as PlayerIndex;
     this.setupBattle(new Match({ seed: this.seed, style, firstPlayer }));
-    this.startTurn();
+    // 처음 하는 사람에게는 조작 안내부터 (닫으면 게임 시작)
+    if (!tutorialSeen() && !devOverrides.skipTutorial) this.showTutorial(() => this.startTurn());
+    else this.startTurn();
   }
 
   /** 화면 구성 (온라인은 서버에서 기록을 받은 뒤에 호출) */
@@ -131,12 +138,13 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.banner = this.add.text(WORLD_W / 2, 190, '', textStyle(28, '#ffd93d')).setOrigin(0.5).setVisible(false);
 
     this.hud = new Hud(this, this.playerNames(), {
-      onWeapon: (w) => { this.selected = w; },
+      onWeapon: (w) => { this.selected = w; this.hud.flashInfo(`${WEAPONS[w].name}: ${WEAPONS[w].desc}`); },
       onMoveStart: (dir) => { if (this.canAct()) this.moveDir = dir; },
       onMoveEnd: () => { this.moveDir = 0; },
       onFireDown: () => { if (this.canAct()) { this.moveDir = 0; this.chargeStart = this.time.now; } },
     });
     addButton(this, MENU.exit.x, MENU.exit.y, '나가기', () => this.confirmExit(), 120, 60);
+    addButton(this, MENU.help.x, MENU.help.y, '?', () => this.showTutorial(), 64, 60);
 
     this.input.on('pointerdown', this.onPointerDown, this);
     this.input.on('pointermove', this.onPointerMove, this);
@@ -193,6 +201,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       opponentOnline: this.online ? this.online.opponentOfflineMs() === null : null,
       ended: this.finished,
       dialog: !!this.dialog,
+      tutorial: this.dialogKind === 'tutorial',
+      info: this.hud.getInfo(),
       turnLabel: this.turnLabel(),
     };
   }
@@ -512,12 +522,45 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     const yes = addButton(this, MENU.leaveYes.x, MENU.leaveYes.y, '나가기', () => this.exit(), BTN.halfW);
     const no = addButton(this, MENU.leaveNo.x, MENU.leaveNo.y, '계속하기', () => this.closeDialog(), BTN.halfW);
     this.dialog = this.add.container(0, 0, [bg, label, yes, no]);
+    this.dialogKind = 'leave';
   }
 
   private closeDialog(): void {
     this.dialog?.destroy();
     this.dialog = undefined;
+    this.dialogKind = null;
+    const after = this.dialogOnClose;
+    this.dialogOnClose = null;
     if (this.mode.kind !== 'online' && this.phase === 'aiming' && this.isHumanTurn()) this.timer.resume();
+    after?.();
+  }
+
+  // ---- 조작 안내 ----
+  private showTutorial(onClose?: () => void): void {
+    if (this.dialog) return;
+    if (this.mode.kind !== 'online') this.timer.pause();
+    const fire = MENU.fire;
+    const bg = this.add.rectangle(WORLD_W / 2, WORLD_H / 2, WORLD_W, WORLD_H, 0x000000, 0.78).setInteractive();
+    const title = this.add.text(WORLD_W / 2, 110, '조작 방법', textStyle(48, '#ffd93d')).setOrigin(0.5);
+    const lines = [
+      '① 화면을 터치해서 움직이면  →  포신 각도가 바뀌어요',
+      '② [발사]를 누르고 있으면 힘이 차올라요  →  떼는 순간 발사!',
+      '③ ◀ ▶ 로 이동해요 (노란 막대 = 남은 연료)',
+      '④ 포탄은 아래 버튼에서 골라요 · 위쪽 바람을 보고 조준하세요',
+    ];
+    const body = this.add.text(WORLD_W / 2, 330, lines.join('\n\n'), { ...textStyle(30), align: 'left', lineSpacing: 4 }).setOrigin(0.5);
+    // [발사] 버튼 위치를 노란 테두리와 화살표로 가리킨다
+    const mark = this.add.graphics();
+    mark.lineStyle(5, 0xffd93d, 1).strokeRect(fire.x - 82, fire.y - 54, 164, 108);
+    mark.fillStyle(0xffd93d, 1).fillTriangle(fire.x - 16, fire.y - 92, fire.x + 16, fire.y - 92, fire.x, fire.y - 64);
+    const fireLabel = this.add.text(fire.x, fire.y, '발사', textStyle(36)).setOrigin(0.5);
+    const ok = addButton(this, MENU.tutorialOk.x, MENU.tutorialOk.y, '알겠어요', () => {
+      markTutorialSeen();
+      this.closeDialog();
+    }, BTN.halfW);
+    this.dialog = this.add.container(0, 0, [bg, title, body, mark, fireLabel, ok]);
+    this.dialogKind = 'tutorial';
+    this.dialogOnClose = onClose ?? null;
   }
 
   private exit(): void {
@@ -644,4 +687,14 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
 
 function textStyle(size: number, color = COLORS.uiText): Phaser.Types.GameObjects.Text.TextStyle {
   return { fontFamily: FONT, fontSize: `${size}px`, color, stroke: '#000000', strokeThickness: size >= 36 ? 4 : 3 };
+}
+
+const TUTORIAL_KEY = 'boomcrash.tutorialSeen';
+
+function tutorialSeen(): boolean {
+  try { return localStorage.getItem(TUTORIAL_KEY) === '1'; } catch { return false; }
+}
+
+function markTutorialSeen(): void {
+  try { localStorage.setItem(TUTORIAL_KEY, '1'); } catch { /* 저장 불가: 다음에 또 보여 줌 */ }
 }

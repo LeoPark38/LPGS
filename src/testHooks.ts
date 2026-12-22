@@ -31,6 +31,7 @@ export function registerTestHooks(game: Phaser.Game): void {
   // E2E용: ?turnSec=3&forfeitSec=5 처럼 시간을 줄인다
   const q = new URLSearchParams(location.search);
   if (q.has('turnSec')) devOverrides.turnSeconds = Number(q.get('turnSec'));
+  devOverrides.skipTutorial = !q.has('tutorial'); // 테스트가 조작 안내 창에 막히지 않게 (?tutorial=1 이면 표시)
   if (q.has('forfeitSec')) ONLINE.FORFEIT_SEC = Number(q.get('forfeitSec'));
   if (q.has('cleanupSec')) ONLINE.ROOM_CLEANUP_SEC = Number(q.get('cleanupSec'));
   const battle = () => {

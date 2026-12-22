@@ -49,6 +49,8 @@ export class Hud {
   private readonly weapons: Record<WeaponId, Button>;
   private readonly moves: Button[];
   private readonly fireButton: Button;
+  private readonly info: Phaser.GameObjects.Text;
+  private infoTimer?: Phaser.Time.TimerEvent;
   private inputEnabled = true;
 
   constructor(scene: Phaser.Scene, names: [string, string], private readonly handlers: HudHandlers) {
@@ -74,6 +76,10 @@ export class Hud {
     this.fireButton.label.setFontSize(36);
     this.fireButton.bg.on('pointerdown', () => { if (this.fireButton.enabled) handlers.onFireDown(); });
 
+    // 포탄을 고르면 잠깐 설명을 보여 준다 (포탄 버튼 바로 위)
+    this.info = text(scene, MENU.weaponBlast.x, MENU.weaponBlast.y - HUD_BTN.weaponH / 2 - 26, '', 24).setOrigin(0.5).setVisible(false);
+    this.scene = scene;
+
     this.weapons = {} as Record<WeaponId, Button>;
     WEAPON_IDS.forEach((w) => {
       const b = this.button(scene, WEAPON_POS[w].x, WEAPON_POS[w].y, HUD_BTN.weaponW, HUD_BTN.weaponH, '');
@@ -81,6 +87,19 @@ export class Hud {
       b.bg.on('pointerdown', () => { if (b.enabled) handlers.onWeapon(w); });
       this.weapons[w] = b;
     });
+  }
+
+  private readonly scene: Phaser.Scene;
+
+  /** 잠깐 보였다 사라지는 안내 (포탄 설명 등) */
+  flashInfo(s: string): void {
+    this.info.setText(s).setVisible(true);
+    this.infoTimer?.remove();
+    this.infoTimer = this.scene.time.delayedCall(2200, () => this.info.setVisible(false));
+  }
+
+  getInfo(): string {
+    return this.info.visible ? this.info.text : '';
   }
 
   /** HUD 버튼 위인지 (조준 시작을 막을 때 사용) */

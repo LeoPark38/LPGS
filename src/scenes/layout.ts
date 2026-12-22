@@ -26,6 +26,8 @@ export const MENU = {
   lobbyCancel: { x: 640, y: 610 },
   // 대전
   exit: { x: 430, y: 48 },
+  help: { x: 535, y: 48 },
+  tutorialOk: { x: 640, y: 600 },
   leaveYes: { x: 520, y: 420 },
   leaveNo: { x: 760, y: 420 },
   endedHome: { x: 640, y: 420 },

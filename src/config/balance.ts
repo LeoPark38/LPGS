@@ -27,10 +27,10 @@ export const SPAWN_MAX_HEIGHT_DIFF = 40;     // 두 시작 지점 높이 차 최
 export const SPAWN_FLAT_PX = 24;             // 시작 지점 좌우 평탄 구간
 export const SPAWN_BLEND_PX = 24;            // 평탄 구간 바깥으로 이어 붙이는 구간
 
-export const WEAPONS: Record<WeaponId, { name: string; damage: number; radius: number; carve: number; ammo: number }> = {
-  basic: { name: '기본탄', damage: 30, radius: 28, carve: 28, ammo: -1 },
-  blast: { name: '폭발탄', damage: 40, radius: 60, carve: 40, ammo: 2 },
-  drill: { name: '굴착탄', damage: 12, radius: 24, carve: 75, ammo: 2 },
+export const WEAPONS: Record<WeaponId, { name: string; desc: string; damage: number; radius: number; carve: number; ammo: number }> = {
+  basic: { name: '기본탄', desc: '무제한으로 쏠 수 있는 기본 포탄', damage: 30, radius: 28, carve: 28, ammo: -1 },
+  blast: { name: '폭발탄', desc: '넓게 터져서 빗맞아도 피해가 커요 (판당 2발)', damage: 40, radius: 60, carve: 40, ammo: 2 },
+  drill: { name: '굴착탄', desc: '땅을 깊게 파요. 상대 발밑을 노려 떨어뜨리세요 (판당 2발)', damage: 12, radius: 24, carve: 75, ammo: 2 },
 };
 
 export const AI = {

@@ -157,3 +157,30 @@ test('a finger that lands elsewhere and lifts over a button does not press it', 
   await click(page, MENU.home); // 제대로 누르면 동작
   await page.waitForFunction(() => window.__BOOM__!.scene() === 'Title');
 });
+
+// ---- 첫 대전 조작 안내 · 포탄 설명 ----
+test('first battle shows how to play once, and [?] shows it again', async ({ page }) => {
+  await page.goto('/?tutorial=1'); // 테스트에서는 기본으로 안내를 끄고, 이 테스트만 켠다
+  await page.waitForFunction(() => window.__BOOM__?.scene() === 'Title');
+  await page.evaluate(() => window.__BOOM__!.startBattle({ kind: 'ai', difficulty: 'easy' }, 42));
+  await page.waitForFunction(() => window.__BOOM__!.state()?.tutorial === true);
+  const turnBefore = (await state(page))!.turnNumber;
+  await page.waitForTimeout(2500); // 안내가 떠 있는 동안 게임(컴퓨터 차례 포함)은 진행되지 않는다
+  expect((await state(page))!.turnNumber).toBe(turnBefore);
+  await page.screenshot({ path: 'test-results/tutorial.png' });
+  await click(page, MENU.tutorialOk);
+  expect((await state(page))!.tutorial).toBe(false);
+  await page.evaluate(() => window.__BOOM__!.startBattle({ kind: 'local' }, 7)); // 두 번째 대전: 다시 안 뜸
+  await page.waitForFunction(() => window.__BOOM__!.state()?.phase === 'overlay');
+  expect((await state(page))!.tutorial).toBe(false);
+  await click(page, MENU.overlayTap);
+  await click(page, MENU.help);
+  expect((await state(page))!.tutorial).toBe(true);
+});
+
+test('choosing a shell explains it briefly', async ({ page }) => {
+  await localBattle(page);
+  await click(page, MENU.overlayTap);
+  await click(page, MENU.weaponDrill);
+  expect((await state(page))!.info).toContain('굴착탄');
+});
