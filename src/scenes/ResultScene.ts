@@ -4,7 +4,7 @@ import type { BattleMode } from './BattleScene';
 import { addButton } from '../render/button';
 import type { BackHandler } from '../platform/back';
 import { BTN, MENU } from './layout';
-import { FONT } from '../config/assets';
+import { COLORS, FONT } from '../config/assets';
 import { WORLD_H, WORLD_W } from '../config/balance';
 
 /** 결과 화면: 다시하기(같은 모드, 새 맵 / 온라인은 로비) / 메인으로 */
@@ -34,13 +34,17 @@ export class ResultScene extends Phaser.Scene implements BackHandler {
   }
 
   create(): void {
-    this.add.rectangle(WORLD_W / 2, WORLD_H / 2, WORLD_W, WORLD_H, 0x000000, 0.55);
-    this.add.text(WORLD_W / 2, 300, resultText(this.winner, this.mode), {
-      fontFamily: FONT, fontSize: '64px', fontStyle: 'bold', color: '#ffd93d', stroke: '#000000', strokeThickness: 8,
+    // 메인·로비와 같은 하늘 배경 + 가운데 패널
+    this.add.graphics()
+      .fillGradientStyle(COLORS.sky[0], COLORS.sky[0], COLORS.sky[1], COLORS.sky[1], 1)
+      .fillRect(0, 0, WORLD_W, WORLD_H);
+    this.add.rectangle(WORLD_W / 2, 375, 640, 350, COLORS.ui, 0.82).setStrokeStyle(4, 0xffffff, 0.7);
+    this.add.text(WORLD_W / 2, 280, resultText(this.winner, this.mode), {
+      fontFamily: FONT, fontSize: '72px', fontStyle: 'bold', color: '#ffd93d', stroke: '#000000', strokeThickness: 8,
     }).setOrigin(0.5);
     const note = forfeitText(this.forfeitBy, this.mode);
     if (note) {
-      this.add.text(WORLD_W / 2, 380, note, {
+      this.add.text(WORLD_W / 2, 365, note, {
         fontFamily: FONT, fontSize: '28px', color: '#ffffff', stroke: '#000000', strokeThickness: 4,
       }).setOrigin(0.5);
     }
