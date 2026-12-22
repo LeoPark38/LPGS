@@ -854,6 +854,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       const shown: TankState = d === null ? t : { ...t, x: d.x, y: d.y };
       this.tankViews[i].sync(shown, this.lastAngle[i]);
     });
+    this.overlay?.setVisible(!this.dialog); // 창 뒤로 덮개 글자가 겹쳐 보이지 않게
     this.aimLine.clear();
     this.previewEnd = null;
     const myTurn = this.canAct();
