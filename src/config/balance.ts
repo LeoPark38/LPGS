@@ -34,7 +34,7 @@ export const SPAWN_BLEND_PX = 24;            // 평탄 구간 바깥으로 이�
 export const WEAPONS: Record<WeaponId, { name: string; desc: string; damage: number; radius: number; carve: number; ammo: number }> = {
   basic: { name: '기본탄', desc: '무제한으로 쏠 수 있는 기본 포탄', damage: 30, radius: 55, carve: 40, ammo: -1 },
   blast: { name: '폭발탄', desc: '넓게 터져서 빗맞아도 피해가 커요 (판당 2발)', damage: 40, radius: 100, carve: 58, ammo: 2 },
-  drill: { name: '굴착탄', desc: '땅을 깊게 파요. 상대 발밑을 노려 떨어뜨리세요 (판당 2발)', damage: 15, radius: 42, carve: 88, ammo: 2 },
+  drill: { name: '굴착탄', desc: '땅을 깊게 파요. 상대 발밑을 노려 떨어뜨리세요 (판당 2발)', damage: 22, radius: 42, carve: 88, ammo: 2 },
 };
 
 export const AI = {

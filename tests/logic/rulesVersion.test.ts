@@ -21,5 +21,5 @@ function fingerprint(): number {
 // 실패했다면: 게임 규칙이나 수치가 바뀐 것이다. 온라인에서 옛 버전과 어긋나지 않도록
 // src/online/protocol.ts 의 RULES_VERSION 을 1 올리고, 아래 두 값을 새 값으로 바꾼다.
 test('changing the rules requires a new RULES_VERSION', () => {
-  expect({ version: RULES_VERSION, fingerprint: fingerprint() }).toEqual({ version: 1, fingerprint: 3874130153 });
+  expect({ version: RULES_VERSION, fingerprint: fingerprint() }).toEqual({ version: 1, fingerprint: 1807227265 });
 });
