@@ -9,6 +9,12 @@ import { BTN, MENU } from './layout';
 import { COLORS, FONT } from '../config/assets';
 import { ONLINE, WORLD_H, UI_W } from '../config/balance';
 
+const JOIN_ERROR = {
+  'not-found': '코드를 찾을 수 없어요',
+  full: '이미 시작된 방이에요',
+  version: '앱 버전이 서로 달라요. 둘 다 최신 버전으로 업데이트해 주세요',
+};
+
 type Kind = 'quick' | 'invite';
 type Phase = 'connecting' | 'searching' | 'choose' | 'hosting' | 'entering' | 'error';
 type Rooms = typeof import('../online/rooms');
@@ -137,7 +143,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
       try {
         const r = await rooms.joinByCode(o, el.value);
         if ('roomId' in r) { this.goBattle(r.roomId, 1); return; }
-        toast(this, UI_W / 2, WORLD_H - 60, r.error === 'not-found' ? '코드를 찾을 수 없어요' : '이미 시작된 방이에요');
+        toast(this, UI_W / 2, WORLD_H - 60, JOIN_ERROR[r.error]);
       } catch {
         toast(this, UI_W / 2, WORLD_H - 60, '인터넷 연결을 확인해 주세요');
       } finally {

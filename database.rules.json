@@ -38,15 +38,9 @@
       }
     },
     "lobby": {
-      "waiting": {
+      "$version": {
         ".read": "auth != null",
         ".write": "auth != null && (!newData.exists() || newData.child('uid').val() === auth.uid)"
-      }
-    },
-    "smoke": {
-      "$uid": {
-        ".read": "auth != null && auth.uid === $uid",
-        ".write": "auth != null && auth.uid === $uid"
       }
     }
   }

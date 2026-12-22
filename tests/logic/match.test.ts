@@ -1,5 +1,5 @@
 import { Match, explosionDamage, supportY } from '../../src/logic/match';
-import { FALL_SAFE_PX, FUEL_MAX, TANK_RADIUS, WEAPONS, WORLD_W } from '../../src/config/balance';
+import { FALL_SAFE_PX, FUEL_MAX, TANK_RADIUS, WEAPONS, WIND_MAX, WIND_STEP, WORLD_W } from '../../src/config/balance';
 import type { MatchSetup, PlayerIndex } from '../../src/logic/types';
 import { FLAT_Y, flatten } from './helpers';
 
@@ -220,4 +220,19 @@ test('tank half on a ledge does not fall out', () => {
   m.fire(OFF_MAP);
   expect(m.tanks[0].fellOut).toBe(false);
   expect(m.tanks[0].alive).toBe(true);
+});
+
+test('wind shifts only a little each turn and stays within its limit', () => {
+  const seen = new Set<number>();
+  for (let seed = 1; seed <= 20; seed++) {
+    const m = new Match({ ...SETUP, seed });
+    for (let i = 0; i < 30; i++) {
+      const before = m.wind;
+      m.skipTurn();
+      expect(Math.abs(m.wind - before)).toBeLessThanOrEqual(WIND_STEP);
+      expect(Math.abs(m.wind)).toBeLessThanOrEqual(WIND_MAX);
+      seen.add(m.wind - before);
+    }
+  }
+  expect(seen.size).toBe(WIND_STEP * 2 + 1);
 });

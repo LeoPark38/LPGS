@@ -4,6 +4,12 @@ import type { Rng } from '../logic/rng';
 import type { MatchSetup, PlayerIndex, ShotInput, TerrainStyle, Winner } from '../logic/types';
 import { ONLINE } from '../config/balance';
 
+/**
+ * 온라인에서 함께 할 수 있는 버전. 규칙·수치·지형 생성이 바뀌면 1 올린다
+ * (잊으면 tests/logic/rulesVersion.test.ts 가 실패한다). 다른 버전끼리는 매칭되지 않는다.
+ */
+export const RULES_VERSION = 1;
+
 export type RoomStatus = 'waiting' | 'playing' | 'over';
 export interface TankPos { x: number; y: number; fuel: number }
 export type ShotOutcome = Omit<ShotResult, 'path'>;
@@ -14,6 +20,7 @@ export type TurnRecord =
   | { kind: 'skip'; n: number; by: PlayerIndex; pos: TankPos };
 
 export interface RoomDoc {
+  version: number;
   status: RoomStatus;
   createdAt: number;
   code: string | null;

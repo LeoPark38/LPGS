@@ -2,7 +2,7 @@ import { get, goOffline, goOnline, ref } from 'firebase/database';
 import {
   createRoom, joinByCode, quickMatch, startPresence, submitTurn, watchRoom,
 } from '../../src/online/rooms';
-import type { RoomDoc, TurnRecord } from '../../src/online/protocol';
+import { RULES_VERSION, type RoomDoc, type TurnRecord } from '../../src/online/protocol';
 import { clearDb, closeUsers, makeUser, sleep } from './helpers';
 
 beforeEach(clearDb);
@@ -60,9 +60,9 @@ test('cancel removes the waiting slot', async () => {
   const q = quickMatch(a);
   q.result.catch(() => {});
   await sleep(500);
-  expect((await get(ref(a.db, 'lobby/waiting'))).val()?.uid).toBe(a.uid);
+  expect((await get(ref(a.db, `lobby/v${RULES_VERSION}`))).val()?.uid).toBe(a.uid);
   await q.cancel();
-  expect((await get(ref(a.db, 'lobby/waiting'))).exists()).toBe(false);
+  expect((await get(ref(a.db, `lobby/v${RULES_VERSION}`))).exists()).toBe(false);
   await expect(q.result).rejects.toThrow('cancelled');
 });
 
@@ -139,7 +139,7 @@ test('cancel right after starting leaves no lobby entry and no room', async () =
   q.result.catch(() => {});
   await q.cancel();
   await sleep(1500);
-  expect((await get(ref(a.db, 'lobby/waiting'))).exists()).toBe(false);
+  expect((await get(ref(a.db, `lobby/v${RULES_VERSION}`))).exists()).toBe(false);
   const admin = await fetch(`http://127.0.0.1:9000/rooms.json?ns=demo-boomcrash-default-rtdb`, { headers: { Authorization: 'Bearer owner' } });
   expect(await admin.json()).toBeNull();
 });
@@ -153,7 +153,7 @@ test('a cancelled matcher does not steal a waiting host', async () => {
   qx.result.catch(() => {});
   await qx.cancel();
   await sleep(1500);
-  const waiting = (await get(ref(h.db, 'lobby/waiting'))).val();
+  const waiting = (await get(ref(h.db, `lobby/v${RULES_VERSION}`))).val();
   const matched = await Promise.race([qh.result.then(() => true, () => false), sleep(10).then(() => false)]);
   expect(waiting?.uid === h.uid || matched).toBe(true);
   await qh.cancel();
@@ -167,7 +167,7 @@ test('a host whose lobby slot was taken re-queues and gets matched', async () =>
     const qa = quickMatch(a);
     await sleep(800);
     const { roomId } = await createRoom(c, false);
-    await dbSet(ref(c.db, 'lobby/waiting'), { uid: c.uid, roomId, at: Date.now() + 10_000 }); // A의 자리를 덮어씀
+    await dbSet(ref(c.db, `lobby/v${RULES_VERSION}`), { uid: c.uid, roomId, at: Date.now() + 10_000 }); // A의 자리를 덮어씀
     const r = await Promise.race([qa.result, sleep(6000).then(() => null)]);
     expect(r).toEqual({ roomId, me: 1 });
   } finally {
@@ -184,4 +184,24 @@ test('the first declared result is final', async () => {
   const raw = (await get(ref(a.db, `rooms/${roomId}/meta`))).val();
   expect(raw.result).toEqual({ winner: 1, forfeitBy: 0 });
   expect(raw.status).toBe('over');
+});
+
+// ---- 버전이 다른 앱 ----
+test('a room made by another rules version cannot be joined', async () => {
+  const a = await makeUser('a'), b = await makeUser('b');
+  const { roomId, code } = await createRoom(a, true);
+  const url = `http://127.0.0.1:9000/rooms/${roomId}/meta/version.json?ns=demo-boomcrash-default-rtdb`;
+  await fetch(url, { method: 'PUT', headers: { Authorization: 'Bearer owner' }, body: String(RULES_VERSION + 1) });
+  expect(await joinByCode(b, code!)).toEqual({ error: 'version' });
+  expect((await roomOf(a, roomId)).players[1]).toBeUndefined();
+});
+
+test('quick match ignores people waiting on another rules version', async () => {
+  const a = await makeUser('a'), old = await makeUser('old');
+  await dbSet(ref(old.db, `lobby/v${RULES_VERSION + 1}`), { uid: old.uid, roomId: 'other', at: Date.now() });
+  const q = quickMatch(a);
+  q.result.catch(() => {});
+  await sleep(700);
+  expect((await get(ref(a.db, `lobby/v${RULES_VERSION}`))).val()?.uid).toBe(a.uid);
+  await q.cancel();
 });

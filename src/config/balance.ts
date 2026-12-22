@@ -6,7 +6,10 @@ export const UI_W = 1280;            // 화면 배치(layout.ts)의 기준 폭 =
 export const GRAVITY = 400;          // px/s²
 export const POWER_TO_SPEED = 10;    // power 100 → 1000 px/s
 export const WIND_MAX = 10;          // 바람 세기 -10~10 (정수)
+export const WIND_STEP = 2;          // 한 턴에 바뀌는 바람의 최대 크기 (지난번 결과를 보고 고쳐 쏠 수 있게 조금씩만)
 export const WIND_ACCEL = 8;         // 바람 1당 수평 가속 px/s²
+/** 힘을 모으는 동안 보여 주는 예상 궤적: 전체 비행의 앞쪽 이만큼만 (착탄 지점은 숨긴다) */
+export const PREVIEW_PART = 0.5;
 export const SIM_DT = 1 / 60;
 export const SIM_MAX_STEPS = 60 * 12;
 export const SIM_SUBSTEPS = 4;       // 한 스텝 사이를 나눠 충돌 검사 (빠른 포탄이 얇은 벽·탱크를 통과하지 않게)
@@ -18,7 +21,7 @@ export const MAX_CLIMB_PX = 6;       // 이동 중 1px 옆으로 갈 때 오를 
 export const MAX_STEP_DROP_PX = 20;  // 이동 중 1px 옆으로 갈 때 내려갈 수 있는 최대 높이 (넘으면 멈춤)
 export const TURN_SECONDS = 30;
 export const MIN_POWER = 5;
-export const GAUGE_CYCLE_SEC = 1.6;  // [발사]를 누르고 있을 때 힘 게이지가 최소→최대까지 차는 시간 (이후 다시 줄어듦)
+export const GAUGE_CYCLE_SEC = 3;    // [발사]를 누르고 있을 때 힘 게이지가 최소→최대까지 차는 시간 (이후 다시 줄어듦)
 export const FALL_SAFE_PX = 20;
 export const FALL_DMG_PER_PX = 0.25;
 // 시작 위치: 각 범위(WORLD_W 비율) 안에서 두 탱크의 지면 높이가 가장 비슷한 열을 고른다.
@@ -29,14 +32,14 @@ export const SPAWN_FLAT_PX = 24;             // 시작 지점 좌우 평탄 구�
 export const SPAWN_BLEND_PX = 24;            // 평탄 구간 바깥으로 이어 붙이는 구간
 
 export const WEAPONS: Record<WeaponId, { name: string; desc: string; damage: number; radius: number; carve: number; ammo: number }> = {
-  basic: { name: '기본탄', desc: '무제한으로 쏠 수 있는 기본 포탄', damage: 30, radius: 28, carve: 28, ammo: -1 },
-  blast: { name: '폭발탄', desc: '넓게 터져서 빗맞아도 피해가 커요 (판당 2발)', damage: 40, radius: 60, carve: 40, ammo: 2 },
-  drill: { name: '굴착탄', desc: '땅을 깊게 파요. 상대 발밑을 노려 떨어뜨리세요 (판당 2발)', damage: 12, radius: 24, carve: 75, ammo: 2 },
+  basic: { name: '기본탄', desc: '무제한으로 쏠 수 있는 기본 포탄', damage: 30, radius: 55, carve: 40, ammo: -1 },
+  blast: { name: '폭발탄', desc: '넓게 터져서 빗맞아도 피해가 커요 (판당 2발)', damage: 40, radius: 100, carve: 58, ammo: 2 },
+  drill: { name: '굴착탄', desc: '땅을 깊게 파요. 상대 발밑을 노려 떨어뜨리세요 (판당 2발)', damage: 15, radius: 42, carve: 88, ammo: 2 },
 };
 
 export const AI = {
-  easy: { angleNoise: 3.5, powerNoise: 5 },
-  normal: { angleNoise: 1.2, powerNoise: 2 },
+  easy: { angleNoise: 5, powerNoise: 7 },
+  normal: { angleNoise: 2.2, powerNoise: 3.2 },
 };
 
 export const ONLINE = {

@@ -16,9 +16,10 @@ import { TankView } from '../render/tankView';
 import { Hud } from '../render/hud';
 import { addButton } from '../render/button';
 import { BattleCamera } from '../render/battleCamera';
+import { explosion } from '../render/effects';
 import { PinnedUi } from '../render/view';
 import { COLORS, FONT } from '../config/assets';
-import { ONLINE, SIM_DT, TURN_SECONDS, UI_W, WEAPONS, WORLD_H, WORLD_W } from '../config/balance';
+import { ONLINE, PREVIEW_PART, SIM_DT, TURN_SECONDS, UI_W, WEAPONS, WORLD_H, WORLD_W } from '../config/balance';
 import { devOverrides } from '../config/devOverrides';
 import type { BackHandler } from '../platform/back';
 import { BTN, MENU } from './layout';
@@ -32,7 +33,7 @@ type Phase = 'loading' | 'overlay' | 'aiming' | 'waiting' | 'flying' | 'over';
 type Protocol = typeof import('../online/protocol');
 interface LastShot { power: number; impact: Vec | null }
 
-const AIM_LINE_MIN = 40, AIM_LINE_MAX = 150; // 포신 방향 점선 길이 (힘이 찰수록 길어짐)
+const AIM_LINE = 110; // 포신 방향 점선 길이
 /** 내 탱크에서 이 안쪽을 누르면 각도 조절, 바깥을 끌면 맵 둘러보기 */
 const AIM_ZONE = 140;
 const STYLES: TerrainStyle[] = ['hills', 'valley', 'mountain'];
@@ -68,6 +69,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   private lastAngle: [number, number] = [45, 135];
   private aiRng = new Rng(0);
   private aiMove: { action: AiAction; left: number } | null = null;
+  /** 예상 궤적 점선이 끝나는 x (안 보이면 null) */
+  private previewEnd: number | null = null;
   /** 플레이어별 지난번 발사 (조준을 고쳐 쏘기 쉽게 표시) */
   private lastShot: [LastShot | null, LastShot | null] = [null, null];
   /** 애니메이션 중 표시용 위치 (없으면 실제 위치) */
@@ -246,6 +249,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       lastShot: this.lastShot[m.current],
       connectError: this.connectError,
       turnLabel: this.turnLabel(),
+      previewEnd: this.previewEnd,
       camX: this.view.scrollX,
       camMoving: this.view.moving,
     };
@@ -391,8 +395,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.terrainView.sync();
     if (impact) {
       sfx.play('boom');
-      const boom = this.add.circle(impact.x, impact.y, WEAPONS[weapon].radius, 0xffa94d, 0.8);
-      this.tweens.add({ targets: boom, scale: { from: 0.3, to: 1.2 }, alpha: 0, duration: 400, onComplete: () => boom.destroy() });
+      explosion(this, impact.x, impact.y, WEAPONS[weapon].radius);
     }
     if (damage.some((d, i) => d > 0 && this.isMine(i))) vibrate('heavy'); // 내 탱크가 맞았을 때
     damage.forEach((d, i) => {
@@ -682,12 +685,13 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       this.onPointerMove(p);
     } else if (this.phase === 'aiming') { // 상대가 생각하는 동안에도 둘러볼 수 있다
       this.panFrom = p.x;
+      this.view.grab(this.time.now);
     }
   }
 
   private onPointerMove(p: Phaser.Input.Pointer): void {
     if (this.panFrom !== null) {
-      if (p.x !== this.panFrom) this.view.pan(this.panFrom - p.x);
+      if (p.x !== this.panFrom) this.view.pan(this.panFrom - p.x, this.time.now);
       this.panFrom = p.x;
       return;
     }
@@ -700,6 +704,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   private onPointerUp(): void {
     this.moveDir = 0;
     this.aiming = false;
+    if (this.panFrom !== null) this.view.release(this.time.now);
     this.panFrom = null;
     if (this.chargeStart === null) return;
     const power = this.chargePower()!;
@@ -744,15 +749,23 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       this.tankViews[i].sync(shown, this.lastAngle[i]);
     });
     this.aimLine.clear();
+    this.previewEnd = null;
     const myTurn = this.canAct();
     const power = this.chargePower();
     if (myTurn) {
       const t = m.tanks[m.current];
       this.aimLine.lineStyle(2, 0xffffff, this.aiming ? 0.6 : 0.25).strokeCircle(t.x, t.y, AIM_ZONE); // 각도를 조절하는 범위
-      const rad = Phaser.Math.DegToRad(this.lastAngle[m.current]);
-      const len = AIM_LINE_MIN + ((power ?? 0) / 100) * (AIM_LINE_MAX - AIM_LINE_MIN);
-      for (let d = 30; d < len; d += 12) {
-        this.aimLine.fillStyle(0xffffff, 0.9).fillCircle(t.x + Math.cos(rad) * d, t.y - Math.sin(rad) * d, 3);
+      const angleDeg = this.lastAngle[m.current];
+      if (power === null) { // 조준만 하는 동안: 포신 방향
+        const rad = Phaser.Math.DegToRad(angleDeg);
+        for (let d = 30; d < AIM_LINE; d += 12) {
+          this.aimLine.fillStyle(0xffffff, 0.9).fillCircle(t.x + Math.cos(rad) * d, t.y - Math.sin(rad) * d, 3);
+        }
+      } else { // 힘을 모으는 동안: 지금 놓으면 날아갈 길의 앞부분 (바람 포함)
+        const { path } = simulateShot(m.terrain, m.tanks, t, { weapon: this.selected, angleDeg, power }, m.wind);
+        const end = Math.floor(path.length * PREVIEW_PART);
+        this.previewEnd = path[end].x;
+        for (let k = 3; k < end; k += 4) this.aimLine.fillStyle(0xffffff, 1 - 0.75 * (k / end)).fillCircle(path[k].x, path[k].y, 3.5);
       }
     }
     // 지금 쏠 탱크 위 화살표 (위아래로 살짝 움직임)

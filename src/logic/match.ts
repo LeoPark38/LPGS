@@ -4,7 +4,7 @@ import { simulateShot } from './physics';
 import type { Carve, MatchSetup, PlayerIndex, ShotInput, TankState, Vec, WeaponId, Winner } from './types';
 import {
   FALL_DMG_PER_PX, FALL_SAFE_PX, FUEL_MAX, MAX_CLIMB_PX, MAX_HP, MAX_STEP_DROP_PX, MOVE_SPEED, TANK_RADIUS, WEAPONS,
-  WIND_MAX, WORLD_W,
+  WIND_MAX, WIND_STEP, WORLD_W,
 } from '../config/balance';
 
 export interface ShotResult {
@@ -80,7 +80,7 @@ export class Match {
     this.rng = new Rng(setup.seed);
     this.tanks = [this.spawnTank(0), this.spawnTank(1)];
     this.current = setup.firstPlayer;
-    this.wind = this.rollWind();
+    this.wind = this.rng.int(-WIND_MAX, WIND_MAX);
   }
 
   /** 온라인 기록 적용 전용: 현재 플레이어 탱크 위치·연료를 그대로 설정한다(검증 없음). */
@@ -168,11 +168,7 @@ export class Match {
     this.current = this.current === 0 ? 1 : 0;
     this.turnNumber++;
     this.tanks[this.current].fuel = FUEL_MAX;
-    this.wind = this.rollWind();
-  }
-
-  private rollWind(): number {
-    return this.rng.int(-WIND_MAX, WIND_MAX);
+    this.wind = Math.max(-WIND_MAX, Math.min(WIND_MAX, this.wind + this.rng.int(-WIND_STEP, WIND_STEP)));
   }
 
   private spawnTank(id: PlayerIndex): TankState {

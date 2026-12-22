@@ -6,16 +6,16 @@ import {
 import { Rng } from '../logic/rng';
 import type { PlayerIndex, Winner } from '../logic/types';
 import type { Online } from './firebase';
-import { makeCode, makeSetup, type RoomDoc, type TurnRecord } from './protocol';
+import { RULES_VERSION, makeCode, makeSetup, type RoomDoc, type TurnRecord } from './protocol';
 import { ONLINE } from '../config/balance';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface LobbyEntry { uid: string; roomId: string; at: number }
 
-// DB 구조: rooms/{id}/meta(RoomDoc), rooms/{id}/turns/{n}, rooms/{id}/presence/{0|1}, codes/{code}, lobby/waiting
+// DB 구조: rooms/{id}/meta(RoomDoc), rooms/{id}/turns/{n}, rooms/{id}/presence/{0|1}, codes/{code}, lobby/v{버전}
 const metaRef = (o: Online, id: string) => ref(o.db, `rooms/${id}/meta`);
-const lobbyRef = (o: Online) => ref(o.db, 'lobby/waiting');
+const lobbyRef = (o: Online) => ref(o.db, `lobby/v${RULES_VERSION}`); // 버전마다 따로 줄을 선다
 
 function randomRng(): Rng {
   return new Rng(Math.floor(Math.random() * 2 ** 32));
@@ -37,6 +37,7 @@ type MetaValue = Omit<Partial<RoomDoc>, 'players'> & {
 /** Firebase는 null을 저장하지 않으므로 읽을 때 채운다. 결과(result)가 있으면 그것이 최종이다. */
 function toRoomDoc(v: MetaValue): RoomDoc {
   return {
+    version: v.version ?? 0,
     status: v.result ? 'over' : v.status ?? 'waiting', createdAt: v.createdAt ?? 0, code: v.code ?? null, setup: v.setup!,
     players: { 0: v.players?.[0] ?? '', 1: v.players?.[1] ?? null },
     winner: v.result?.winner ?? null, forfeitBy: v.result?.forfeitBy ?? null,
@@ -53,7 +54,7 @@ export async function createRoom(o: Online, withCode: boolean): Promise<{ roomId
   const roomId = push(ref(o.db, 'rooms')).key!;
   const code = withCode ? await claimCode(o, roomId) : null;
   await set(metaRef(o, roomId), {
-    status: 'waiting', createdAt: serverTimestamp(), code, setup: makeSetup(randomRng()), players: { 0: o.uid },
+    version: RULES_VERSION, status: 'waiting', createdAt: serverTimestamp(), code, setup: makeSetup(randomRng()), players: { 0: o.uid },
   });
   return { roomId, code };
 }
@@ -73,36 +74,46 @@ async function claimCode(o: Online, roomId: string): Promise<string> {
   throw new Error('no free code');
 }
 
-export async function joinByCode(o: Online, code: string): Promise<{ roomId: string } | { error: 'not-found' | 'full' }> {
+export type JoinResult = { roomId: string } | { error: 'not-found' | 'full' | 'version' };
+
+/** 보안 규칙이 막은 것인지 (연결 오류와 구분) */
+function isDenied(e: unknown): boolean {
+  return /permission.denied/i.test(`${(e as { code?: string })?.code} ${(e as Error)?.message}`);
+}
+
+export async function joinByCode(o: Online, code: string): Promise<JoinResult> {
   const snap = await get(ref(o.db, `codes/${code}`));
   if (!snap.exists()) return { error: 'not-found' };
   return join(o, snap.val().roomId as string);
 }
 
 /** players/1 자리를 차지한다. 방장 본인이거나 이미 내 자리면 그대로 성공(재접속). */
-async function join(o: Online, roomId: string): Promise<{ roomId: string } | { error: 'not-found' | 'full' }> {
+async function join(o: Online, roomId: string): Promise<JoinResult> {
   let meta: RoomDoc;
   try {
     const snap = await get(metaRef(o, roomId));
     if (!snap.exists()) return { error: 'not-found' };
     meta = toRoomDoc(snap.val());
-  } catch {
+  } catch (e) {
+    if (!isDenied(e)) throw e; // 인터넷 오류: 화면에서 따로 안내
     return { error: 'full' }; // 이미 시작된 남의 방은 읽기도 막혀 있다
   }
+  if (meta.version !== RULES_VERSION) return { error: 'version' };
   if (meta.players[0] === o.uid || meta.players[1] === o.uid) return { roomId };
   if (meta.status !== 'waiting') return { error: 'full' };
   try {
     const tx = await runTransaction(ref(o.db, `rooms/${roomId}/meta/players/1`), (cur: string | null) =>
       (cur === null ? o.uid : undefined));
     if (!tx.committed) return { error: 'full' };
-  } catch {
+  } catch (e) {
+    if (!isDenied(e)) throw e;
     return { error: 'full' };
   }
   await set(ref(o.db, `rooms/${roomId}/meta/status`), 'playing');
   return { roomId };
 }
 
-/** lobby/waiting 이 내 것이면 지운다 (캐시가 비어 있어도 서버까지 확인) */
+/** 대기 자리가 내 것이면 지운다 (캐시가 비어 있어도 서버까지 확인) */
 function clearOwnLobby(o: Online) {
   return runTransaction(lobbyRef(o), (cur: LobbyEntry | null) =>
     (cur === null || cur.uid === o.uid ? null : undefined), { applyLocally: false });
@@ -119,7 +130,7 @@ async function removeIfUnjoined(o: Online, roomId: string) {
 }
 
 /**
- * 빠른 매칭: lobby/waiting 한 자리를 트랜잭션으로 주고받는다.
+ * 빠른 매칭: 대기 한 자리를 트랜잭션으로 주고받는다.
  * 비어 있거나 오래됐거나 내 것 → 내가 방장으로 대기. 남의 것 → 자리를 비우고 그 방에 참가.
  * 방장은 주기적으로 자리를 갱신하고, 자리를 빼앗겼으면 처음부터 다시 줄을 선다.
  * 취소는 어느 단계에서 눌러도 대기 자리·빈 방을 정리하고, 가져간 남의 자리는 되돌려 놓는다.

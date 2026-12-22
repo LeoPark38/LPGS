@@ -397,3 +397,21 @@ test('pressing fire while looking elsewhere comes back to my tank', async ({ pag
   expect(back.power).not.toBeNull();
   await page.mouse.up();
 });
+
+test('charging shows where the shell will start flying, a little further as power grows', async ({ page }) => {
+  await localBattle(page);
+  await click(page, MENU.overlayTap);
+  await settled(page);
+  expect((await state(page))!.previewEnd).toBeNull();
+  await page.mouse.move(MENU.fire.x, MENU.fire.y);
+  await page.mouse.down();
+  await page.waitForFunction(() => (window.__BOOM__!.state()!.power ?? 0) > 20);
+  const s1 = (await state(page))!;
+  await page.waitForFunction(() => (window.__BOOM__!.state()!.power ?? 0) > 60);
+  const s2 = (await state(page))!;
+  const from = s1.tanks[s1.current].x;
+  expect(Math.abs(s1.previewEnd! - from)).toBeGreaterThan(20);
+  expect(Math.abs(s2.previewEnd! - from)).toBeGreaterThan(Math.abs(s1.previewEnd! - from) + 50);
+  await page.screenshot({ path: 'test-results/preview.png' });
+  await page.mouse.up();
+});

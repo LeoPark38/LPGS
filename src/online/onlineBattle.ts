@@ -2,7 +2,8 @@
 import { get, ref } from 'firebase/database';
 import { connectOnline, type Online } from './firebase';
 import * as rooms from './rooms';
-import type { RoomDoc, TurnRecord } from './protocol';
+import { RULES_VERSION, type RoomDoc, type TurnRecord } from './protocol';
+import { retryWrite } from './retry';
 import type { PlayerIndex, Winner } from '../logic/types';
 import { ONLINE } from '../config/balance';
 
@@ -44,6 +45,7 @@ export class OnlineBattle {
 
     const [room, turnsSnap] = await Promise.all([rooms.readRoom(o, roomId), get(ref(o.db, `rooms/${roomId}/turns`))]);
     if (!room) throw new Error('room not found');
+    if (room.version !== RULES_VERSION) throw new Error('version mismatch');
     ob.room = room;
     const records = Object.values((turnsSnap.val() ?? {}) as Record<string, TurnRecord>)
       .filter(Boolean).sort((a, b) => a.n - b.n);
@@ -109,7 +111,7 @@ export class OnlineBattle {
   }
 
   submit(rec: TurnRecord): Promise<boolean> {
-    return rooms.submitTurn(this.o, this.roomId, rec).catch(() => false);
+    return retryWrite(() => rooms.submitTurn(this.o, this.roomId, rec), () => this.stopWatch !== null && !this.overSent && this.lastN < rec.n);
   }
 
   declareWinner(winner: Winner, forfeitBy: PlayerIndex | null): Promise<boolean> {
