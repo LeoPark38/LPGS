@@ -45,6 +45,7 @@ function text(scene: Phaser.Scene, x: number, y: number, s: string, size = 24): 
 /** 체력, 바람, 시간, 이동·연료, 포탄 버튼, 각도·힘 표시 */
 export class Hud {
   private readonly bars: Phaser.GameObjects.Graphics;
+  private readonly hp: Phaser.GameObjects.Text[];
   private readonly wind: Phaser.GameObjects.Text;
   private readonly timer: Phaser.GameObjects.Text;
   private readonly turn: Phaser.GameObjects.Text;
@@ -60,6 +61,8 @@ export class Hud {
     this.bars = scene.add.graphics().setScrollFactor(0);
     ui.pin(text(scene, M, M + BAR_H + 4, names[0], 24), 'left');
     ui.pin(text(scene, UI_W - M, M + BAR_H + 4, names[1], 24).setOrigin(1, 0), 'right');
+    const hpText = (x: number) => text(scene, x, M + BAR_H / 2, '', 22).setOrigin(0.5);
+    this.hp = [ui.pin(hpText(M + BAR_W / 2), 'left'), ui.pin(hpText(UI_W - M - BAR_W / 2), 'right')];
     this.wind = ui.pin(text(scene, UI_W / 2, M - 4, '', 30).setOrigin(0.5, 0), 'center');
     this.timer = ui.pin(text(scene, UI_W / 2, M + 32, '', 28).setOrigin(0.5, 0), 'center');
     this.turn = ui.pin(text(scene, UI_W / 2, M + 66, '', 28).setOrigin(0.5, 0).setColor('#ffd93d'), 'center');
@@ -121,6 +124,7 @@ export class Hud {
       const x = i === 0 ? M : UI_W + right - M - BAR_W;
       g.fillStyle(0x000000, 0.5).fillRect(x, M, BAR_W, BAR_H);
       g.fillStyle(COLORS.tanks[i], 1).fillRect(x + 2, M + 2, (BAR_W - 4) * (t.hp / MAX_HP), BAR_H - 4);
+      this.hp[i].setText(String(t.hp));
       if (i === match.current && match.winner === null) g.lineStyle(3, 0xffffff, 1).strokeRect(x - 2, M - 2, BAR_W + 4, BAR_H + 4);
     });
     // 연료바
