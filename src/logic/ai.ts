@@ -5,7 +5,7 @@ import type { Rng } from './rng';
 import type { ShotInput, TankState } from './types';
 import { AI, MIN_POWER, MOVE_SPEED, TANK_RADIUS } from '../config/balance';
 
-export type Difficulty = 'easy' | 'normal';
+export type Difficulty = 'easy' | 'normal' | 'hard';
 export interface AiAction { moveDir: -1 | 0 | 1; moveSeconds: number; shot: ShotInput }
 
 interface Aim { angleDeg: number; power: number; miss: number }

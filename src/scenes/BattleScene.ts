@@ -1,6 +1,6 @@
 import * as Phaser from 'phaser';
 import { Match } from '../logic/match';
-import { chooseAction, type AiAction } from '../logic/ai';
+import { chooseAction, type AiAction, type Difficulty } from '../logic/ai';
 import { simulateShot } from '../logic/physics';
 import { Rng } from '../logic/rng';
 import { shotNote } from '../logic/shotNote';
@@ -27,7 +27,7 @@ import { BTN, HUD_BTN, MENU } from './layout';
 
 export type BattleMode =
   | { kind: 'local' }
-  | { kind: 'ai'; difficulty: 'easy' | 'normal' }
+  | { kind: 'ai'; difficulty: Difficulty }
   | { kind: 'online'; roomId: string; me: PlayerIndex; from: 'quick' | 'invite' };
 /** waiting: 온라인에서 내 기록을 보내고 서버 응답을 기다리는 중 */
 type Phase = 'loading' | 'overlay' | 'aiming' | 'waiting' | 'flying' | 'over';
@@ -68,6 +68,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   private panFrom: number | null = null;
   private aimLine!: Phaser.GameObjects.Graphics;
   private shell!: Phaser.GameObjects.Graphics;
+  private shellY = 0;
   private overlay?: Phaser.GameObjects.Container;
   private dialog?: Phaser.GameObjects.Container;
   private hint!: Phaser.GameObjects.Text;
@@ -282,6 +283,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       turnLabel: this.turnLabel(),
       previewEnd: this.previewEnd,
       camX: this.view.scrollX,
+      camY: this.view.scrollY,
+      shellY: this.shellY,
       camMoving: this.view.moving,
     };
   }
@@ -458,10 +461,14 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       from: 0, to: path.length - 1, duration,
       onUpdate: (tw) => {
         const i = Math.floor(tw.getValue() ?? 0);
-        this.view.focus(path[i].x); // 포탄을 따라감
+        this.view.focus(path[i].x, path[i].y); // 포탄을 따라감
         this.drawShell(path, i);
       },
-      onComplete: () => { this.shell.clear(); onDone(); },
+      onComplete: () => {
+        this.shell.clear();
+        this.view.focus(path[path.length - 1].x); // 높은 곳에서 맵 밖으로 나갔어도 화면은 내려온다
+        onDone();
+      },
     });
   }
 
@@ -778,7 +785,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     if (over.length > 0 || this.dialog) return; // 버튼·덮개·창 위
     const m = this.match!;
     const t = m.tanks[m.current];
-    if (this.aimId === null && this.canAct() && Math.hypot(p.x + this.view.scrollX - t.x, p.y - t.y) <= AIM_ZONE) {
+    if (this.aimId === null && this.canAct() && Math.hypot(p.x + this.view.scrollX - t.x, p.y + this.view.scrollY - t.y) <= AIM_ZONE) {
       this.aiming = true;
       this.aimId = p.id;
       this.view.stop(); // 맵이 움직이는 중이면 손가락과 포신이 어긋난다
@@ -803,7 +810,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     if (p.id !== this.aimId || !this.canAct()) return;
     const m = this.match!;
     const t = m.tanks[m.current];
-    this.lastAngle[m.current] = pointerToAngle(p.x + this.view.scrollX - t.x, p.y - t.y);
+    this.lastAngle[m.current] = pointerToAngle(p.x + this.view.scrollX - t.x, p.y + this.view.scrollY - t.y);
   }
 
   private onPointerUp(p: Phaser.Input.Pointer): void {
@@ -905,8 +912,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       g.fillStyle(0xffffff, (k - (i - 12)) / 12 * 0.6).fillCircle(p.x, p.y, 2);
     }
     const p = path[i];
-    if (p.y >= 0) g.fillStyle(0x222222, 1).fillCircle(p.x, p.y, 6);
-    else g.fillStyle(0x222222, 1).fillTriangle(p.x, 134, p.x - 14, 158, p.x + 14, 158); // 화면 위로 나간 포탄 위치 (바람·시간 글자 아래)
+    g.fillStyle(0x222222, 1).fillCircle(p.x, p.y, 6);
+    this.shellY = p.y;
   }
 
   /** 화면 가운데 위쪽에 잠깐 보이는 안내 */

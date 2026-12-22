@@ -12,8 +12,9 @@ export const MENU = {
   friend: { x: 640, y: 520 },
   sound: { x: 1140, y: 60 },
   vibration: { x: 1140, y: 136 },
-  easy: { x: 520, y: 330 },
-  normal: { x: 760, y: 330 },
+  easy: { x: 400, y: 330 },
+  normal: { x: 640, y: 330 },
+  hard: { x: 880, y: 330 },
   localPlay: { x: 520, y: 520 },
   invite: { x: 760, y: 520 },
   // 결과

@@ -4,6 +4,15 @@ import { COLORS } from '../config/assets';
 
 const TEXTURE_KEY = 'terrain';
 
+/** 옅은 구름: 포탄을 따라 하늘 위로 올라갔을 때 움직임이 보이게 */
+function drawClouds(scene: Phaser.Scene, width: number): void {
+  const g = scene.add.graphics().fillStyle(0xffffff, 0.35);
+  for (let i = 0; i < 18; i++) {
+    const x = (i * 0.618 % 1) * width, y = 150 - i * 55, w = 90 + (i * 37) % 70;
+    g.fillRoundedRect(x, y, w, 22, 11).fillRoundedRect(x + w * 0.2, y - 14, w * 0.5, 26, 13);
+  }
+}
+
 /** 하늘 배경과 지형을 그린다. 지형은 terrain.version이 바뀔 때만 다시 칠한다. */
 export class TerrainView {
   private readonly texture: Phaser.Textures.CanvasTexture;
@@ -16,6 +25,7 @@ export class TerrainView {
     scene.add.graphics()
       .fillGradientStyle(COLORS.sky[0], COLORS.sky[0], COLORS.sky[1], COLORS.sky[1], 1)
       .fillRect(0, 0, width, height);
+    drawClouds(scene, width);
 
     if (scene.textures.exists(TEXTURE_KEY)) scene.textures.remove(TEXTURE_KEY);
     this.texture = scene.textures.createCanvas(TEXTURE_KEY, width, height)!;

@@ -651,3 +651,33 @@ test('the weapon buttons keep showing my shells during the computer turn', async
   expect(s.tanks[1].ammo.drill).toBe(2);
   expect(s.weaponLabels[2]).toContain('1');
 });
+
+test('the view follows a high shell above the map and comes back down', async ({ page }) => {
+  await localBattle(page);
+  await click(page, MENU.overlayTap);
+  const s = (await state(page))!;
+  const right = s.tanks[s.current].x < WORLD_W / 2;
+  await page.evaluate((angleDeg) => window.__BOOM__!.fire({ weapon: 'basic', angleDeg, power: 85 }), right ? 70 : 110);
+  const seen = await page.evaluate(async () => {
+    const out: { shell: number; cam: number }[] = [];
+    await new Promise((r) => setTimeout(r, 300));
+    for (let q = window.__BOOM__!.state()!; q.phase === 'flying'; q = window.__BOOM__!.state()!) {
+      out.push({ shell: q.shellY, cam: q.camY });
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    return out;
+  });
+  expect(Math.min(...seen.map((q) => q.shell))).toBeLessThan(-200); // 화면 위로 한참 올라감
+  for (const q of seen) expect(q.shell - q.cam).toBeGreaterThan(0); // 그래도 늘 화면 안에 보인다
+  await settled(page);
+  expect((await state(page))!.camY).toBe(0);
+});
+
+test('the hard computer can be chosen from the menu', async ({ page }) => {
+  await openTitle(page);
+  await click(page, MENU.ai);
+  await page.waitForTimeout(100);
+  await page.screenshot({ path: 'test-results/difficulty.png' });
+  await click(page, MENU.hard);
+  await page.waitForFunction(() => window.__BOOM__!.scene() === 'Battle');
+});

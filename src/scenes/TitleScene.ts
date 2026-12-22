@@ -34,11 +34,12 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
       fontFamily: FONT, fontSize: '96px', fontStyle: 'bold', color: '#ffd93d', stroke: '#000000', strokeThickness: 10,
     }).setOrigin(0.5);
 
-    // vs 컴퓨터 → 같은 줄에 [쉬움][보통]
+    // vs 컴퓨터 → 같은 줄에 [쉬움][보통][어려움]
     const ai = addButton(this, MENU.ai.x, MENU.ai.y, 'vs 컴퓨터', () => { ai.setVisible(false); aiSub.forEach((b) => b.setVisible(true)); });
     const aiSub = [
       addButton(this, MENU.easy.x, MENU.easy.y, '쉬움', () => this.start({ kind: 'ai', difficulty: 'easy' }), BTN.halfW),
       addButton(this, MENU.normal.x, MENU.normal.y, '보통', () => this.start({ kind: 'ai', difficulty: 'normal' }), BTN.halfW),
+      addButton(this, MENU.hard.x, MENU.hard.y, '어려움', () => this.start({ kind: 'ai', difficulty: 'hard' }), BTN.halfW),
     ];
 
     // 서버 설정(.env.local)이 없는 빌드에서는 온라인을 막고 안내만 한다

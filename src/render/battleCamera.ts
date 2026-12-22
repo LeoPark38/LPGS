@@ -1,7 +1,9 @@
 import type * as Phaser from 'phaser';
-import { WORLD_W } from '../config/balance';
+import { WORLD_H, WORLD_W } from '../config/balance';
 
 const EASE_PER_SEC = 7; // 클수록 빨리 따라감
+const EASE_TOP_PER_SEC = 10;
+const TOP_MARGIN = 220; // 높이 뜬 포탄을 화면 위에서 이만큼 아래에 둔다
 const GLIDE_DECAY_PER_SEC = 4; // 손을 뗀 뒤 미끄러짐이 줄어드는 빠르기
 const GLIDE_MIN = 30, GLIDE_MAX = 3500; // px/s
 const HOLD_MS = 80; // 떼기 전에 이만큼 멈춰 있었으면 미끄러지지 않음
@@ -15,11 +17,18 @@ export class BattleCamera {
   private glide = 0;
   private speed = 0;
   private lastPanAt = 0;
+  /** 맵 위쪽으로 올라간 만큼 (0 이하) */
+  private top = 0;
+  private topGoal = 0;
 
   constructor(private readonly cam: Phaser.Cameras.Scene2D.Camera) {}
 
-  /** 부드럽게 이 위치를 화면 가운데로 */
-  focus(worldX: number): void { this.target = worldX; this.glide = 0; }
+  /** 부드럽게 이 위치를 화면 가운데로. worldY 가 화면 위쪽을 벗어나면 위로도 따라간다 (없으면 원래 높이로) */
+  focus(worldX: number, worldY = WORLD_H): void {
+    this.target = worldX;
+    this.glide = 0;
+    this.topGoal = Math.min(0, worldY - TOP_MARGIN);
+  }
 
   /** 바로 이 위치를 화면 가운데로 */
   jump(worldX: number): void {
@@ -70,13 +79,16 @@ export class BattleCamera {
       this.glide *= Math.exp(-GLIDE_DECAY_PER_SEC * dt);
       if (Math.abs(this.glide) < GLIDE_MIN || this.x === before) this.glide = 0; // 멈췄거나 맵 끝
     }
+    this.top += (this.topGoal - this.top) * (1 - Math.exp(-EASE_TOP_PER_SEC * dt));
+    if (Math.abs(this.topGoal - this.top) < 1) this.top = this.topGoal;
     this.x = this.clamp(this.x); // 화면 폭이 바뀌었을 수 있다
     this.apply();
   }
 
   get scrollX(): number { return Math.round(this.x); }
-  get moving(): boolean { return this.target !== null || this.glide !== 0; }
+  get scrollY(): number { return Math.round(this.top); }
+  get moving(): boolean { return this.target !== null || this.glide !== 0 || this.top !== 0; }
 
   private clamp(x: number): number { return Math.max(0, Math.min(WORLD_W - this.cam.width, x)); }
-  private apply(): void { this.cam.scrollX = this.scrollX; }
+  private apply(): void { this.cam.scrollX = this.scrollX; this.cam.scrollY = this.scrollY; }
 }

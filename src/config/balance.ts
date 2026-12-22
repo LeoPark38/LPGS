@@ -40,6 +40,7 @@ export const WEAPONS: Record<WeaponId, { name: string; desc: string; damage: num
 export const AI = {
   easy: { angleNoise: 7, powerNoise: 10 },    // 처음 하는 사람도 대체로 이기는 정도
   normal: { angleNoise: 3.2, powerNoise: 4.8 }, // 조준에 익숙한 사람과 비슷한 정도
+  hard: { angleNoise: 2.2, powerNoise: 3.3 },   // 보통을 쉽게 이기는 사람용
 };
 
 export const ONLINE = {
