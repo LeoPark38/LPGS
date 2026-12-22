@@ -507,3 +507,83 @@ test('vibration can be turned off and stays off', async ({ page }) => {
   await click(page, MENU.vibration);
   expect(await page.evaluate(() => localStorage.getItem('boomcrash.noVibration'))).toBe('0');
 });
+
+// ---- 양손 조작과 시간 초과 ----
+type Finger = { x: number; y: number; id: number };
+async function touchBattle(browser: import('@playwright/test').Browser, query = '') {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  await page.goto(`/${query}`);
+  await page.waitForFunction(() => window.__BOOM__?.scene() === 'Title');
+  await page.evaluate(() => window.__BOOM__!.startBattle({ kind: 'local' }, 11));
+  await page.waitForFunction(() => window.__BOOM__!.state()?.phase === 'overlay');
+  await page.touchscreen.tap(MENU.overlayTap.x, MENU.overlayTap.y);
+  await page.waitForFunction(() => window.__BOOM__!.state()!.phase === 'aiming' && !window.__BOOM__!.state()!.camMoving);
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: Finger[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  return { ctx, page, touch };
+}
+
+test('two hands: holding the move button does not block the fire button', async ({ browser }) => {
+  const { ctx, page, touch } = await touchBattle(browser);
+  const turn = (await state(page))!.turnNumber;
+  const move = { ...MENU.moveRight, id: 1 }, fire = { ...MENU.fire, id: 2 };
+  await touch('touchStart', [move]);
+  await page.waitForTimeout(200);
+  await touch('touchStart', [move, fire]);
+  await page.waitForFunction(() => (window.__BOOM__!.state()!.power ?? 0) > 15);
+  await touch('touchEnd', [move]); // 이동하던 손가락을 떼도 발사되지 않는다
+  await page.waitForTimeout(200);
+  const s = (await state(page))!;
+  expect(s.phase).toBe('aiming');
+  expect(s.power).not.toBeNull();
+  await touch('touchEnd', []);
+  await page.waitForFunction((n) => window.__BOOM__!.state()!.phase === 'flying' || window.__BOOM__!.state()!.turnNumber > n, turn);
+  await ctx.close();
+});
+
+test('two hands: the angle can be adjusted while charging', async ({ browser }) => {
+  const { ctx, page, touch } = await touchBattle(browser);
+  const s = (await state(page))!, t = s.tanks[s.current];
+  const fire = { ...MENU.fire, id: 1 }, aim = { x: t.x - s.camX, y: t.y - 60, id: 2 };
+  await touch('touchStart', [fire]);
+  await page.waitForFunction(() => window.__BOOM__!.state()!.power !== null);
+  await touch('touchStart', [fire, aim]);
+  await touch('touchMove', [fire, { ...aim, x: aim.x + 100 }]);
+  await page.waitForTimeout(100);
+  const now = (await state(page))!;
+  expect(now.angle).not.toBe(s.angle);
+  expect(now.power).not.toBeNull();
+  expect(now.cancelling).toBe(false);
+  await touch('touchCancel', []);
+  await ctx.close();
+});
+
+test('running out of time while cancelling leaves nothing behind and says why the turn passed', async ({ browser }) => {
+  const { ctx, page, touch } = await touchBattle(browser, '?turnSec=2');
+  const turn = (await state(page))!.turnNumber;
+  await touch('touchStart', [{ ...MENU.fire, id: 1 }]);
+  await touch('touchMove', [{ x: MENU.fire.x - 160, y: MENU.fire.y, id: 1 }]); // 버튼 바로 바깥
+  await page.waitForTimeout(100);
+  expect((await state(page))!.cancelling).toBe(true);
+  await page.waitForFunction((n) => window.__BOOM__!.state()!.turnNumber > n, turn, { timeout: 5_000 });
+  const s = (await state(page))!;
+  expect(s.cancelling).toBe(false);
+  expect(s.notice).toContain('시간 초과');
+  await touch('touchEnd', []);
+  await ctx.close();
+});
+
+test('a touch taken over by the system does not press a menu button', async ({ browser }) => {
+  const { ctx, page, touch } = await touchBattle(browser);
+  await page.evaluate(() => window.__BOOM__!.back());
+  await page.waitForTimeout(100);
+  await touch('touchStart', [{ ...MENU.leaveYes, id: 1 }]);
+  await touch('touchCancel', []);
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => window.__BOOM__!.scene())).toBe('Battle');
+  await page.touchscreen.tap(MENU.leaveYes.x, MENU.leaveYes.y);
+  await page.waitForFunction(() => window.__BOOM__!.scene() === 'Title');
+  await ctx.close();
+});

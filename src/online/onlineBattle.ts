@@ -10,7 +10,7 @@ import { ONLINE } from '../config/balance';
 const LEFT_RETRY_MS = 60_000;
 
 export interface OnlineHandlers {
-  /** 처음 한 번: 방 정보와 지금까지의 기록 (재접속이면 여러 개) */
+  /** 기록의 at 은 이 기기 시계로 바꿔서 준다. 처음 한 번: 방 정보와 지금까지의 기록 (재접속이면 여러 개) */
   onReady(room: RoomDoc, records: TurnRecord[]): void;
   /** 이후 새 기록 (서버가 받아들인 것만) */
   onTurn(rec: TurnRecord): void;
@@ -36,6 +36,8 @@ export class OnlineBattle {
   /** 내가 이 대전 화면에 들어온 시각(서버 시계) */
   private startedAt = 0;
   private room: RoomDoc | null = null;
+  private selfConnected = true;
+  private stopConnected: (() => void) | null = null;
 
   private constructor(private readonly o: Online, readonly roomId: string, readonly me: PlayerIndex) {}
 
@@ -50,10 +52,11 @@ export class OnlineBattle {
     if (room.version !== RULES_VERSION) throw new Error('version mismatch');
     ob.room = room;
     const records = Object.values((turnsSnap.val() ?? {}) as Record<string, TurnRecord>)
-      .filter(Boolean).sort((a, b) => a.n - b.n);
+      .filter(Boolean).sort((a, b) => a.n - b.n).map((r) => ob.toLocalTime(r));
     ob.lastN = records.length ? records[records.length - 1].n : 0;
 
     let ready = false;
+    ob.stopConnected = rooms.watchConnection(o, (c) => { ob.selfConnected = c; });
     ob.stopPresence = rooms.startPresence(o, roomId, me);
     ob.stopWatch = rooms.watchRoom(o, roomId, {
       onRoom: (r) => {
@@ -65,7 +68,7 @@ export class OnlineBattle {
       onTurn: (rec) => {
         if (rec.n <= ob.lastN) return; // 처음 읽은 기록과 겹치는 것
         ob.lastN = rec.n;
-        h.onTurn(rec);
+        h.onTurn(ob.toLocalTime(rec));
       },
       onPresence: (p) => {
         const online = p[me === 0 ? 1 : 0];
@@ -95,6 +98,15 @@ export class OnlineBattle {
     const seen = await rooms.lastSeen(this.o, this.roomId, this.me === 0 ? 1 : 0).catch(() => null);
     if (this.opponentOnline) return;
     this.offlineSince = seen ?? this.startedAt;
+  }
+
+  private toLocalTime(rec: TurnRecord): TurnRecord {
+    return rec.at === undefined ? rec : { ...rec, at: rec.at - this.serverOffset };
+  }
+
+  /** 이 기기가 서버에 연결되어 있는지 */
+  isConnected(): boolean {
+    return this.selfConnected;
   }
 
   serverNow(): number {
@@ -134,6 +146,7 @@ export class OnlineBattle {
   leave(): void {
     this.stopWatch?.();
     this.stopPresence?.();
+    this.stopConnected?.();
     this.stopWatch = null;
     this.stopPresence = null;
   }

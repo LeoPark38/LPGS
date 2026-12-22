@@ -256,8 +256,13 @@ export async function submitTurn(o: Online, roomId: string, rec: TurnRecord): Pr
   // applyLocally: false — 서버가 받아들이기 전에는 내 리스너에 내 기록이 보이지 않게 한다.
   // (기본값이면 거절될 기록이 잠깐 onChildAdded 로 들어와 두 기기 상태가 갈라진다)
   const tx = await runTransaction(ref(o.db, `rooms/${roomId}/turns/${rec.n}`), (cur: unknown) =>
-    (cur === null ? rec : undefined), { applyLocally: false });
+    (cur === null ? { ...rec, at: serverTimestamp() } : undefined), { applyLocally: false });
   return tx.committed;
+}
+
+/** 이 기기의 서버 연결 상태가 바뀔 때마다 알려 준다 */
+export function watchConnection(o: Online, cb: (connected: boolean) => void): () => void {
+  return onValue(ref(o.db, '.info/connected'), (s) => cb(s.val() === true));
 }
 
 /** 접속 중 표시. 연결이 끊기면 서버가 offline + lastSeen 으로 바꾼다. 반환 함수로 해제. */

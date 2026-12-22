@@ -16,10 +16,10 @@ const FUEL_X = MENU.moveRight.x + HUD_BTN.moveW / 2 + 16, FUEL_W = 120;
 
 export interface HudHandlers {
   onWeapon(w: WeaponId): void;
-  onMoveStart(dir: -1 | 1): void;
+  onMoveStart(dir: -1 | 1, pointerId: number): void;
   onMoveEnd(): void;
   /** [발사]를 누름 (떼는 것은 씬이 화면 전체에서 받는다) */
-  onFireDown(): void;
+  onFireDown(pointerId: number): void;
 }
 
 export interface HudState {
@@ -76,7 +76,7 @@ export class Hud {
       const p = dir < 0 ? MENU.moveLeft : MENU.moveRight;
       const b = this.button(scene, 'left', p.x, p.y, HUD_BTN.moveW, HUD_BTN.moveH, dir < 0 ? '◀' : '▶');
       b.label.setFontSize(34);
-      b.bg.on('pointerdown', () => { if (b.enabled) handlers.onMoveStart(dir); });
+      b.bg.on('pointerdown', (p: Phaser.Input.Pointer) => { if (b.enabled) handlers.onMoveStart(dir, p.id); });
       b.bg.on('pointerup', () => handlers.onMoveEnd());
       b.bg.on('pointerout', () => handlers.onMoveEnd());
       return b;
@@ -84,7 +84,7 @@ export class Hud {
 
     this.fireButton = this.button(scene, 'right', MENU.fire.x, MENU.fire.y, HUD_BTN.fireW, HUD_BTN.fireH, '발사');
     this.fireButton.label.setFontSize(36);
-    this.fireButton.bg.on('pointerdown', () => { if (this.fireButton.enabled) handlers.onFireDown(); });
+    this.fireButton.bg.on('pointerdown', (p: Phaser.Input.Pointer) => { if (this.fireButton.enabled) handlers.onFireDown(p.id); });
 
     // 포탄을 고르면 잠깐 설명을 보여 준다 (포탄 버튼 바로 위)
     this.info = ui.pin(text(scene, MENU.weaponBlast.x, MENU.weaponBlast.y - HUD_BTN.weaponH / 2 - 26, '', 24).setOrigin(0.5).setVisible(false), 'center');
@@ -155,6 +155,7 @@ export class Hud {
     const active = this.inputEnabled && match.winner === null;
     this.moves.forEach((b) => this.setButton(b, active && cur.fuel > 0, false));
     this.setButton(this.fireButton, active, s.power !== null);
+    this.fireButton.label.setText(s.cancelling ? '취소' : '발사');
     for (const w of WEAPON_IDS) {
       const ammo = cur.ammo[w];
       this.weapons[w].label.setText(`${WEAPONS[w].name} ${ammo === -1 ? '∞' : ammo}`);

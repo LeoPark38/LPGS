@@ -18,10 +18,11 @@ export function addButton(
   let pressed = false;
   c.on('pointerdown', () => { pressed = true; bg.setFillStyle(0x444444, 0.9); });
   c.on('pointerout', () => { pressed = false; bg.setFillStyle(COLORS.ui, 0.85); });
-  c.on('pointerup', () => {
+  c.on('pointerup', (p: Phaser.Input.Pointer) => {
     bg.setFillStyle(COLORS.ui, 0.85);
     if (!pressed) return;
     pressed = false;
+    if (p.event.type === 'touchcancel') return; // 시스템이 터치를 가져간 것 (알림창 등)
     onClick();
   });
   c.setLabel = (s: string) => { text.setText(s); };

@@ -210,3 +210,30 @@ test('back button in the lobby goes to the title', async ({ browser }) => {
   await p.evaluate(() => window.__BOOM__!.back());
   await p.waitForFunction(() => window.__BOOM__!.scene() === 'Title');
 });
+
+test('losing my own connection is explained and the shot goes through after reconnecting', async ({ browser }) => {
+  const [a, b] = await quickPair(browser);
+  const [first] = await shooterFirst(a, b);
+  await first.context().setOffline(true);
+  await first.evaluate(() => window.__BOOM__!.fire({ weapon: 'basic', angleDeg: 90, power: 25 }));
+  await first.waitForFunction(() => window.__BOOM__!.state()!.banner.includes('인터넷'), null, { timeout: 8_000 });
+  await first.context().setOffline(false);
+  await Promise.all([atTurn(a, 2), atTurn(b, 2)]);
+  await first.waitForFunction(() => !window.__BOOM__!.state()!.banner.includes('인터넷'), null, { timeout: 8_000 });
+});
+
+test('coming back late to my turn shows the time that is really left', async ({ browser }) => {
+  const [a, b] = await quickPair(browser);
+  const [first, second] = await shooterFirst(a, b);
+  await first.evaluate(() => window.__BOOM__!.fire({ weapon: 'basic', angleDeg: 90, power: 25 }));
+  await atTurn(second, 2);
+  await second.waitForTimeout(10_000);
+  await second.reload();
+  await second.waitForFunction(() => window.__BOOM__?.titleState()?.resumeShown === true, null, { timeout: 15_000 });
+  await click(second, MENU.resume);
+  await inBattle(second);
+  await second.waitForTimeout(500);
+  const s = await state(second);
+  expect(s.remaining).toBeLessThan(24);
+  expect(s.remaining).toBeGreaterThan(5);
+});

@@ -14,10 +14,10 @@ export type RoomStatus = 'waiting' | 'playing' | 'over';
 export interface TankPos { x: number; y: number; fuel: number }
 export type ShotOutcome = Omit<ShotResult, 'path'>;
 
-/** 한 턴의 기록. 방마다 turns/{n} 에 한 번만 쓴다. */
+/** 한 턴의 기록. 방마다 turns/{n} 에 한 번만 쓴다. at 은 서버가 받은 시각(ms). */
 export type TurnRecord =
-  | { kind: 'shot'; n: number; by: PlayerIndex; pos: TankPos; input: ShotInput; result: ShotOutcome }
-  | { kind: 'skip'; n: number; by: PlayerIndex; pos: TankPos };
+  | { kind: 'shot'; n: number; by: PlayerIndex; pos: TankPos; input: ShotInput; result: ShotOutcome; at?: number }
+  | { kind: 'skip'; n: number; by: PlayerIndex; pos: TankPos; at?: number };
 
 export interface RoomDoc {
   version: number;
