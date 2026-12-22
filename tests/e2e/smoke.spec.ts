@@ -3,7 +3,9 @@ import { MENU } from '../../src/scenes/layout';
 import { WORLD_W } from '../../src/config/balance';
 
 const state = (page: Page) => page.evaluate(() => window.__BOOM__!.state());
-const click = (page: Page, p: { x: number; y: number }) => page.mouse.click(p.x, p.y);
+// 방금 열린 창·버튼이 한 번 그려진 뒤에 누른다 (그 전에는 눌러도 닿지 않는다)
+const drawn = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+const click = async (page: Page, p: { x: number; y: number }) => { await drawn(page); await page.mouse.click(p.x, p.y); };
 
 /** 화면 이동이 멈출 때까지 기다린 뒤, 맵 좌표를 화면 좌표로 바꾼다 (맵이 화면보다 넓다) */
 async function settled(page: Page) {

@@ -21,7 +21,9 @@ async function player(browser: Browser, query = ''): Promise<Page> {
   return page;
 }
 
-const click = (p: Page, xy: { x: number; y: number }) => p.mouse.click(xy.x, xy.y);
+// 방금 열린 창·버튼이 한 번 그려진 뒤에 누른다 (그 전에는 눌러도 닿지 않는다)
+const drawn = (p: Page) => p.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+const click = async (p: Page, xy: { x: number; y: number }) => { await drawn(p); await p.mouse.click(xy.x, xy.y); };
 const state = (p: Page) => p.evaluate(() => window.__BOOM__!.state()!);
 const inBattle = (p: Page) => p.waitForFunction(() => { const s = window.__BOOM__!.state(); return !!s && s.phase !== 'loading'; }, null, { timeout: 20_000 });
 const atTurn = (p: Page, n: number) => p.waitForFunction((n) => { const s = window.__BOOM__!.state(); return !!s && s.turnNumber >= n && s.phase === 'aiming'; }, n, { timeout: 20_000 });
