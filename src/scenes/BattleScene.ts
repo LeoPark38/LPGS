@@ -46,6 +46,7 @@ const OPPONENT_MOVE_MS = 400;
 const AFTER_IMPACT_MS = 1100; // 터진 곳을 보고 나서 다음 차례로
 const HINT = '탱크 근처를 끌어 각도를 맞추고, [발사]를 누르고 있다가 떼세요!';
 const SERVER_RESULT_WAIT_MS = 3000;
+const SHOW_FOE_SEC = 0.6; // 대전이 시작될 때 상대를 보여 주는 시간
 const WAIT_NOTICE_MS = 2000; // 내 기록이 서버에 이만큼 안 닿으면 연결 안내
 /** 기록을 보여 주는 데 걸리는 시간의 상한. 재접속 등으로 늦게 봤으면 내 차례 시간은 이때부터 센다 (상대 폰의 계산과 맞게) */
 const SHOW_MAX_MS = { shot: 5000, skip: 2000 };
@@ -180,7 +181,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   /** 화면 구성 (온라인은 서버에서 기록을 받은 뒤에 호출) */
   private setupBattle(match: Match): void {
     this.match = match;
-    this.view.jump(match.tanks[match.current === 0 ? 1 : 0].x); // 상대가 어디 있는지 먼저 보이고, 차례인 탱크로 넘어간다
+    this.view.jump(match.tanks[match.current === 0 ? 1 : 0].x, SHOW_FOE_SEC); // 상대가 어디 있는지 먼저 보이고, 차례인 탱크로 넘어간다
     this.terrainView = new TerrainView(this, match.terrain);
     this.tankViews = [new TankView(this, 0), new TankView(this, 1)];
     this.aimLine = this.add.graphics();

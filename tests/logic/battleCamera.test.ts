@@ -58,3 +58,24 @@ test('a tap without dragging does not stop the automatic follow, but stop() does
   run(v, 1);
   expect(v.scrollX).toBe(at);
 });
+
+test('a jump can hold the view for a moment before following', () => {
+  const v = make();
+  v.jump(WORLD_W / 2, 0.5);
+  v.focus(640);
+  const at = v.scrollX;
+  run(v, 0.4);
+  expect(v.scrollX).toBe(at);
+  run(v, 2);
+  expect(v.scrollX).toBe(0);
+});
+
+test('a high shell pulls the view up, and focusing without a height brings it back', () => {
+  const v = make();
+  v.focus(1200, -500);
+  run(v, 1);
+  expect(v.scrollY).toBeLessThan(-600);
+  v.focus(1200);
+  run(v, 1);
+  expect(v.scrollY).toBe(0);
+});

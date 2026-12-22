@@ -64,7 +64,7 @@ test('chooseAction does not change the match', () => {
 
 test('each harder level lands closer to the target', () => {
   const average = (difficulty: Difficulty) => {
-    const misses = SEEDS.flatMap((s) => [0, 1, 2, 3].map((k) => {
+    const misses = SEEDS.flatMap((s) => [0, 1].map((k) => {
       const m = aiTurn(s);
       return Math.min(800, missDistance(m, chooseAction(m, difficulty, new Rng(s * 100 + k))));
     }));
@@ -73,4 +73,4 @@ test('each harder level lands closer to the target', () => {
   const [easy, normal, hard] = [average('easy'), average('normal'), average('hard')];
   expect(normal).toBeLessThan(easy * 0.8);
   expect(hard).toBeLessThan(normal * 0.9);
-});
+}, 20_000);

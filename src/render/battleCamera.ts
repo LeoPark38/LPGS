@@ -20,6 +20,7 @@ export class BattleCamera {
   /** 맵 위쪽으로 올라간 만큼 (0 이하) */
   private top = 0;
   private topGoal = 0;
+  private hold = 0;
 
   constructor(private readonly cam: Phaser.Cameras.Scene2D.Camera) {}
 
@@ -30,8 +31,9 @@ export class BattleCamera {
     this.topGoal = Math.min(0, worldY - TOP_MARGIN);
   }
 
-  /** 바로 이 위치를 화면 가운데로 */
-  jump(worldX: number): void {
+  /** 바로 이 위치를 화면 가운데로. holdSec 동안은 다른 곳으로 따라가지 않고 보여 준다 */
+  jump(worldX: number, holdSec = 0): void {
+    this.hold = holdSec;
     this.target = null;
     this.glide = 0;
     this.x = this.clamp(worldX - this.cam.width / 2);
@@ -68,7 +70,8 @@ export class BattleCamera {
   }
 
   update(dt: number): void {
-    if (this.target !== null) {
+    if (this.hold > 0) this.hold -= dt;
+    else if (this.target !== null) {
       const goal = this.clamp(this.target - this.cam.width / 2);
       this.x += (goal - this.x) * Math.min(1, 1 - Math.exp(-EASE_PER_SEC * dt));
       if (Math.abs(goal - this.x) < 1) { this.x = goal; this.target = null; }

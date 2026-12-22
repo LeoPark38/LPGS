@@ -136,8 +136,9 @@ export class Hud {
     });
     // 연료바
     const fy = BOTTOM_Y - 10;
+    const fuel = match.current === s.mine ? mine.fuel : FUEL_MAX; // 내 차례가 되면 다시 가득 찬다
     g.fillStyle(0x000000, 0.5).fillRect(FUEL_X, fy, FUEL_W, 20);
-    g.fillStyle(0xffd93d, 1).fillRect(FUEL_X + 2, fy + 2, (FUEL_W - 4) * (mine.fuel / FUEL_MAX), 16);
+    g.fillStyle(0xffd93d, 1).fillRect(FUEL_X + 2, fy + 2, (FUEL_W - 4) * (fuel / FUEL_MAX), 16);
 
     const arrow = match.wind > 0 ? '→' : match.wind < 0 ? '←' : '·';
     this.wind.setText(`바람 ${arrow} ${Math.abs(match.wind)}`);
