@@ -381,19 +381,19 @@ test('the map stops following the finger when a dialog opens', async ({ page }) 
   await page.mouse.up();
 });
 
-test('edge arrow jumps to the off-screen tank, and pressing fire comes back to mine', async ({ page }) => {
+test('pressing fire while looking elsewhere comes back to my tank', async ({ page }) => {
   await localBattle(page);
   await click(page, MENU.overlayTap);
   const { s } = await settled(page);
-  const other = s.tanks[1 - s.current].x, mine = s.tanks[s.current].x;
-  const inView = (x: number, cam: number) => x > cam && x < cam + 1280;
-  expect(inView(other, s.camX)).toBe(false);
-  await click(page, { x: other > mine ? 1255 : 25, y: 330 });
-  expect(inView(other, (await settled(page)).s.camX)).toBe(true);
+  const mine = s.tanks[s.current].x;
+  const inView = (cam: number) => mine > cam && mine < cam + 1280;
+  const away = mine < WORLD_W / 2 ? [1100, 100] : [100, 1100];
+  for (let i = 0; i < 2; i++) await drag(page, { x: away[0], y: 160 }, { x: away[1], y: 160 });
+  expect(inView((await state(page))!.camX)).toBe(false);
   await page.mouse.move(MENU.fire.x, MENU.fire.y);
   await page.mouse.down();
   const back = (await settled(page)).s;
-  expect(inView(mine, back.camX)).toBe(true);
+  expect(inView(back.camX)).toBe(true);
   expect(back.power).not.toBeNull();
   await page.mouse.up();
 });

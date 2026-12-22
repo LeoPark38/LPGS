@@ -18,7 +18,7 @@ import { addButton } from '../render/button';
 import { BattleCamera } from '../render/battleCamera';
 import { PinnedUi } from '../render/view';
 import { COLORS, FONT } from '../config/assets';
-import { ONLINE, SIM_DT, TANK_RADIUS, TURN_SECONDS, UI_W, WEAPONS, WORLD_H, WORLD_W } from '../config/balance';
+import { ONLINE, SIM_DT, TURN_SECONDS, UI_W, WEAPONS, WORLD_H, WORLD_W } from '../config/balance';
 import { devOverrides } from '../config/devOverrides';
 import type { BackHandler } from '../platform/back';
 import { BTN, MENU } from './layout';
@@ -30,14 +30,11 @@ export type BattleMode =
 /** waiting: 온라인에서 내 기록을 보내고 서버 응답을 기다리는 중 */
 type Phase = 'loading' | 'overlay' | 'aiming' | 'waiting' | 'flying' | 'over';
 type Protocol = typeof import('../online/protocol');
-interface EdgeArrow { tank: PlayerIndex; dir: -1 | 1; x: number }
 interface LastShot { power: number; impact: Vec | null }
 
 const AIM_LINE_MIN = 40, AIM_LINE_MAX = 150; // 포신 방향 점선 길이 (힘이 찰수록 길어짐)
 /** 내 탱크에서 이 안쪽을 누르면 각도 조절, 바깥을 끌면 맵 둘러보기 */
 const AIM_ZONE = 140;
-/** 화면 밖 탱크를 가리키는 가장자리 화살표 (누르면 그 탱크로 이동) */
-const EDGE_ARROW = { y: 330, inset: 30, r: 34, touchR: 60 };
 const STYLES: TerrainStyle[] = ['hills', 'valley', 'mountain'];
 const OPPONENT_MOVE_MS = 400;
 const SERVER_RESULT_WAIT_MS = 3000;
@@ -679,8 +676,6 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     sfx.unlock();
     if (over.length > 0 || this.dialog) return; // 버튼·덮개·창 위
     const m = this.match!;
-    const arrow = this.edgeArrows().find((a) => Math.hypot(p.x - a.x, p.y - EDGE_ARROW.y) <= EDGE_ARROW.touchR);
-    if (arrow && this.phase === 'aiming') { this.view.focus(m.tanks[arrow.tank].x); return; }
     const t = m.tanks[m.current];
     if (this.canAct() && Math.hypot(p.x + this.view.scrollX - t.x, p.y - t.y) <= AIM_ZONE) {
       this.aiming = true;
@@ -774,31 +769,11 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       this.aimLine.lineStyle(7, 0x000000, 0.6).lineBetween(x - r, y - r, x + r, y + r).lineBetween(x - r, y + r, x + r, y - r);
       this.aimLine.lineStyle(3, 0xffffff, 1).lineBetween(x - r, y - r, x + r, y + r).lineBetween(x - r, y + r, x + r, y - r);
     }
-    this.drawEdgeArrows();
     this.hud.update({
       match: m, remaining: this.timer.remaining, selected: this.selected,
       angleDeg: myTurn ? this.lastAngle[m.current] : null, power, turnLabel: this.turnLabel(),
       lastPower: last?.power ?? null,
     });
-  }
-
-  /** 화면 밖에 있는 탱크들과 그쪽 가장자리 화살표 위치 (화면 좌표) */
-  private edgeArrows(): EdgeArrow[] {
-    const w = this.scale.width, left = this.view.scrollX;
-    return this.match!.tanks.flatMap((t): EdgeArrow[] => {
-      const sx = t.x - left;
-      if (!t.alive || (sx >= -TANK_RADIUS && sx <= w + TANK_RADIUS)) return [];
-      return sx < 0 ? [{ tank: t.id, dir: -1, x: EDGE_ARROW.inset }] : [{ tank: t.id, dir: 1, x: w - EDGE_ARROW.inset }];
-    });
-  }
-
-  private drawEdgeArrows(): void {
-    const { y, r } = EDGE_ARROW;
-    for (const a of this.edgeArrows()) {
-      const x = a.x + this.view.scrollX;
-      this.aimLine.fillStyle(0x000000, 0.35).fillCircle(x, y, r);
-      this.aimLine.fillStyle(COLORS.tanks[a.tank], 1).fillTriangle(x + a.dir * 18, y, x - a.dir * 12, y - 18, x - a.dir * 12, y + 18);
-    }
   }
 
   private drawShell(path: Vec[], i: number): void {
