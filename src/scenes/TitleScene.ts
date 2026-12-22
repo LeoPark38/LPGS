@@ -12,6 +12,7 @@ import { FONT } from '../config/assets';
 import { WORLD_H, UI_W } from '../config/balance';
 
 const RESUME_RETRY_MS = 5000;
+const LEVEL_TAP_DELAY_MS = 300;
 
 /** 타이틀 + 메인 메뉴: vs 컴퓨터 / vs 온라인 / vs 친구 */
 export class TitleScene extends Phaser.Scene implements BackHandler {
@@ -35,7 +36,11 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
     }).setOrigin(0.5);
 
     // vs 컴퓨터 → 같은 줄에 [쉬움][보통][어려움]
-    const ai = addButton(this, MENU.ai.x, MENU.ai.y, 'vs 컴퓨터', () => { ai.setVisible(false); aiSub.forEach((b) => b.setVisible(true)); });
+    const ai = addButton(this, MENU.ai.x, MENU.ai.y, 'vs 컴퓨터', () => {
+      ai.setVisible(false);
+      aiSub.forEach((b) => b.setVisible(true).disableInteractive()); // [보통]이 같은 자리라, 빠르게 두 번 누르면 바로 시작되지 않게
+      this.time.delayedCall(LEVEL_TAP_DELAY_MS, () => aiSub.forEach((b) => b.setInteractive()));
+    });
     const aiSub = [
       addButton(this, MENU.easy.x, MENU.easy.y, '쉬움', () => this.start({ kind: 'ai', difficulty: 'easy' }), BTN.halfW),
       addButton(this, MENU.normal.x, MENU.normal.y, '보통', () => this.start({ kind: 'ai', difficulty: 'normal' }), BTN.halfW),

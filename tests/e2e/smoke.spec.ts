@@ -40,6 +40,7 @@ test('menu → same-phone battle → shots change state', async ({ page }) => {
 test('vs computer: AI takes its turn', async ({ page }) => {
   await openTitle(page);
   await click(page, MENU.ai);
+  await page.waitForTimeout(400);
   await click(page, MENU.normal);
   await page.waitForFunction(() => window.__BOOM__!.scene() === 'Battle');
   // 사람(플레이어 1) 차례가 될 때까지 기다린 뒤 한 발 쏘고, AI가 쏴서 다시 사람 차례가 오는지 확인
@@ -676,7 +677,7 @@ test('the view follows a high shell above the map and comes back down', async ({
 test('the hard computer can be chosen from the menu', async ({ page }) => {
   await openTitle(page);
   await click(page, MENU.ai);
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(400);
   await page.screenshot({ path: 'test-results/difficulty.png' });
   await click(page, MENU.hard);
   await page.waitForFunction(() => window.__BOOM__!.scene() === 'Battle');
@@ -694,4 +695,14 @@ test('sound can be turned off during a battle from the help window', async ({ pa
   await page.screenshot({ path: 'test-results/help.png' });
   await click(page, MENU.tutorialOk);
   expect((await state(page))!.phase).toBe('aiming');
+});
+
+test('double-tapping vs computer does not start a match before choosing a level', async ({ page }) => {
+  await openTitle(page);
+  await click(page, MENU.ai);
+  await click(page, MENU.ai);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.__BOOM__!.scene())).toBe('Title');
+  await click(page, MENU.normal);
+  await page.waitForFunction(() => window.__BOOM__!.scene() === 'Battle');
 });
