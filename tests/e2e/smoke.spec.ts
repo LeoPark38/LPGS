@@ -197,3 +197,90 @@ test('your last shot (landing spot and power) is remembered for your next turn',
   expect(back.current).toBe(me);
   expect(back.lastShot?.power).toBe(40);
 });
+
+// ---- 검토에서 나온 문제 재현 (창·덮개·취소된 터치) ----
+async function aiBattleWhereComputerStarts(page: Page) {
+  await openTitle(page);
+  for (let seed = 1; seed < 40; seed++) {
+    await page.evaluate((s) => window.__BOOM__!.startBattle({ kind: 'ai', difficulty: 'easy' }, s), seed);
+    await page.waitForFunction(() => !!window.__BOOM__!.state());
+    if ((await state(page))!.current === 1) return;
+  }
+  throw new Error('no seed where the computer starts');
+}
+
+test('the computer waits while the help is open', async ({ page }) => {
+  await aiBattleWhereComputerStarts(page);
+  await click(page, MENU.help);
+  await page.waitForTimeout(6000); // 컴퓨터가 생각·발사·착탄까지 끝낼 만큼 기다림
+  expect((await state(page))!.turnNumber).toBe(1);
+  await click(page, MENU.tutorialOk);
+  await page.waitForFunction(() => window.__BOOM__!.state()!.turnNumber >= 2, null, { timeout: 15_000 });
+});
+
+test('my turn timer stops while a dialog is open', async ({ page }) => {
+  await localBattle(page);
+  await click(page, MENU.overlayTap);
+  await click(page, MENU.help);
+  const before = (await state(page))!.remaining;
+  await page.waitForTimeout(2000);
+  expect((await state(page))!.remaining).toBeCloseTo(before, 0);
+});
+
+test('a finger held when the turn ends does not dismiss the next player screen', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, hasTouch: true });
+  const page = await ctx.newPage();
+  await page.goto('/?turnSec=2');
+  await page.waitForFunction(() => window.__BOOM__?.scene() === 'Title');
+  await page.evaluate(() => window.__BOOM__!.startBattle({ kind: 'local' }, 1234));
+  await page.waitForFunction(() => window.__BOOM__!.state()?.phase === 'overlay');
+  await click(page, MENU.overlayTap);
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 640, y: 300 }] }); // 조준하던 손가락
+  await page.waitForFunction(() => window.__BOOM__!.state()?.phase === 'overlay', null, { timeout: 5_000 }); // 시간 초과
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(300);
+  expect((await state(page))!.phase).toBe('overlay');
+  await ctx.close();
+});
+
+test('a cancelled touch while charging does not fire', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, hasTouch: true });
+  const page = await ctx.newPage();
+  await localBattle(page);
+  await click(page, MENU.overlayTap);
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: MENU.fire.x, y: MENU.fire.y }] });
+  await page.waitForTimeout(500);
+  expect((await state(page))!.power).not.toBeNull();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] }); // 알림창을 내리는 등 시스템이 터치를 가져감
+  await page.waitForTimeout(300);
+  const s = (await state(page))!;
+  expect(s.phase).toBe('aiming');
+  expect(s.power).toBeNull();
+  await ctx.close();
+});
+
+test('closing the first tutorial with back also counts as seen', async ({ page }) => {
+  await page.goto('/?tutorial=1');
+  await page.waitForFunction(() => window.__BOOM__?.scene() === 'Title');
+  await page.evaluate(() => window.__BOOM__!.startBattle({ kind: 'local' }, 3));
+  await page.waitForFunction(() => window.__BOOM__!.state()?.tutorial === true);
+  await page.evaluate(() => window.__BOOM__!.back());
+  expect((await state(page))!.tutorial).toBe(false);
+  await page.evaluate(() => window.__BOOM__!.startBattle({ kind: 'local' }, 4));
+  await page.waitForFunction(() => !!window.__BOOM__!.state());
+  expect((await state(page))!.tutorial).toBe(false);
+});
+
+test('a slow online start abandoned with back does not disturb the next battle', async ({ page }) => {
+  await openTitle(page);
+  await page.evaluate(() => window.__BOOM__!.startBattle({ kind: 'online', roomId: 'nope', me: 0, from: 'quick' }));
+  await page.evaluate(() => window.__BOOM__!.back());
+  await page.waitForFunction(() => window.__BOOM__!.scene() === 'Title');
+  await page.evaluate(() => window.__BOOM__!.startBattle({ kind: 'local' }, 9));
+  await page.waitForTimeout(3000); // 늦게 실패한 온라인 연결이 새 대전에 끼어들지 않아야 한다
+  const s = (await state(page))!;
+  expect(s.connectError).toBe(false);
+  expect(s.phase).toBe('overlay');
+});

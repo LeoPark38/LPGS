@@ -69,6 +69,11 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   private dialogKind: 'tutorial' | 'leave' | null = null;
   /** 창을 닫을 때 할 일 (첫 조작 안내를 닫으면 게임 시작) */
   private dialogOnClose: (() => void) | null = null;
+  /** 창이 열려 있는 동안 미뤄 둔 일 (컴퓨터 차례 진행 등) */
+  private afterDialog: (() => void)[] = [];
+  /** 씬을 새로 시작할 때마다 바뀜: 이전 대전의 늦은 비동기 결과를 무시하기 위해 */
+  private generation = 0;
+  private connectError = false;
   private online: OnlineBattle | null = null;
   private proto: Protocol | null = null;
   private pending: TurnRecord[] = [];
@@ -98,6 +103,9 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.dialog = undefined;
     this.dialogKind = null;
     this.dialogOnClose = null;
+    this.afterDialog = [];
+    this.generation++;
+    this.connectError = false;
     this.aiRng = new Rng(this.seed ^ 0x5bd1e995);
     this.aiMove = null;
     this.online = null;
@@ -155,6 +163,16 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.input.on('pointermove', this.onPointerMove, this);
     this.input.on('pointerup', this.onPointerUp, this);
     this.input.on('pointerupoutside', this.onPointerUp, this); // 화면 밖에서 손을 떼도 발사·조준 종료
+    // 시스템이 터치를 가져가면(알림창, 가장자리 쓸기 등) 또는 앱이 가려지면 쏘지 않고 힘 모으기만 취소한다.
+    // Phaser 는 touchcancel 을 손 뗌으로 처리하므로, 그보다 먼저(캡처 단계) 받아서 취소해 둔다.
+    const cancelCharge = () => { this.chargeStart = null; this.aiming = false; };
+    const onHidden = () => { if (document.hidden) cancelCharge(); };
+    window.addEventListener('touchcancel', cancelCharge, { capture: true });
+    document.addEventListener('visibilitychange', onHidden);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      window.removeEventListener('touchcancel', cancelCharge, { capture: true });
+      document.removeEventListener('visibilitychange', onHidden);
+    });
 
     if (this.mode.kind !== 'online') {
       // 로컬 대전만: 앱이 백그라운드로 가면 턴 시간을 멈춘다 (온라인은 상대가 있으니 멈추지 않음)
@@ -172,7 +190,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     if (!m) return;
     const dt = Math.min(delta / 1000, 0.1);
     if (this.moveDir !== 0 && this.canAct()) m.move(this.moveDir, dt);
-    if (this.aiMove) {
+    if (this.aiMove && !this.dialog) {
       const step = Math.min(dt, this.aiMove.left);
       m.move(this.aiMove.action.moveDir as -1 | 1, step);
       this.aiMove.left -= step;
@@ -184,7 +202,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     }
 
     if (this.mode.kind === 'online') this.updateOnlineClock();
-    else if (this.timer.tick(dt) && this.phase === 'aiming') {
+    else if (!this.dialog && this.timer.tick(dt) && this.phase === 'aiming') { // 창이 열려 있으면 시간이 흐르지 않음
       this.aiming = false;
       this.chargeStart = null;
       m.skipTurn();
@@ -209,6 +227,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       tutorial: this.dialogKind === 'tutorial',
       info: this.hud.getInfo(),
       lastShot: this.lastShot[m.current],
+      connectError: this.connectError,
       turnLabel: this.turnLabel(),
     };
   }
@@ -226,6 +245,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   protected startTurn(): void {
     const m = this.match!;
     this.timer.reset();
+    if (this.dialog && this.mode.kind !== 'online') this.timer.pause(); // 창이 닫히면 다시 흐름
     this.aiming = false;
     this.chargeStart = null;
     this.selected = 'basic'; // 같은 폰 대전에서 앞 사람이 고른 포탄이 넘어가지 않게
@@ -259,16 +279,22 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.phase = 'aiming';
     this.hud.setInputEnabled(false);
     this.timer.pause();
-    this.time.delayedCall(800, () => {
+    this.time.delayedCall(800, () => this.whenNoDialog(() => {
       const action = chooseAction(this.match!, difficulty, this.aiRng);
       if (action.moveDir !== 0 && action.moveSeconds > 0) this.aiMove = { action, left: action.moveSeconds };
       else this.aiAimAndFire(action);
-    });
+    }));
   }
 
   private aiAimAndFire(action: AiAction): void {
     this.lastAngle[this.match!.current] = action.shot.angleDeg;
-    this.time.delayedCall(500, () => this.fire(action.shot));
+    this.time.delayedCall(500, () => this.whenNoDialog(() => this.fire(action.shot)));
+  }
+
+  /** 도움말·나가기 창이 열려 있으면 닫힐 때까지 미룬다 (온라인은 상대가 있으니 미루지 않음) */
+  private whenNoDialog(fn: () => void): void {
+    if (this.dialog && this.mode.kind !== 'online') this.afterDialog.push(fn);
+    else fn();
   }
 
   private canAct(): boolean {
@@ -362,27 +388,32 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   private async startOnline(mode: Extract<BattleMode, { kind: 'online' }>): Promise<void> {
     this.phase = 'loading';
     const loading = this.add.text(WORLD_W / 2, WORLD_H / 2, '상대와 연결 중...', textStyle(36)).setOrigin(0.5);
+    const gen = this.generation;
+    const current = () => gen === this.generation && this.sys.isActive(); // 이 대전 화면이 아직 그대로인지
     try {
       const [{ OnlineBattle }, proto] = await Promise.all([import('../online/onlineBattle'), import('../online/protocol')]);
+      if (!current()) return;
       this.proto = proto;
       const ob = await OnlineBattle.start(mode.roomId, mode.me, {
         onReady: (room, records) => {
+          if (!current()) return;
           loading.destroy();
           this.setupBattle(proto.replay(room.setup, records));
           if (room.winner !== null) this.phase = 'over'; // 결과는 onOver 로 온다
           else if (this.match!.winner !== null) this.onOnlineMatchDecided(this.match!.winner); // 결과 기록 전에 끊겼던 판
           else this.startTurn();
         },
-        onTurn: (rec) => { this.pending.push(rec); this.processNext(); },
+        onTurn: (rec) => { if (current()) { this.pending.push(rec); this.processNext(); } },
         onOpponentOnline: () => {},
-        onOver: (winner, forfeitBy) => this.finishOnline(winner, forfeitBy),
-        onGone: () => this.onRoomGone(),
-        onError: () => this.showOnlineError(),
+        onOver: (winner, forfeitBy) => { if (current()) this.finishOnline(winner, forfeitBy); },
+        onGone: () => { if (current()) this.onRoomGone(); },
+        onError: () => { if (current()) this.showOnlineError(); },
       });
-      if (!this.sys.isActive()) { ob.leave(); return; } // 그사이 화면을 떠났으면
+      if (!current()) { ob.leave(); return; } // 그사이 화면을 떠났거나 다른 대전이 시작됐으면
       this.online = ob;
       this.time.addEvent({ delay: 500, loop: true, callback: () => this.checkOpponent() });
     } catch {
+      if (!current()) return;
       loading.destroy();
       this.showOnlineError();
     }
@@ -510,6 +541,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   }
 
   private showOnlineError(): void {
+    this.connectError = true;
+    this.finished = true; // 뒤로가기로 바로 메인으로
     clearSession();
     this.add.text(WORLD_W / 2, MENU.endedHome.y - 100, '대전에 연결할 수 없어요', textStyle(40)).setOrigin(0.5);
     addButton(this, MENU.endedHome.x, MENU.endedHome.y, '메인으로', () => this.scene.start('Title'));
@@ -517,8 +550,13 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
 
   /** 폰 뒤로가기: 나가기 확인 창을 열고, 열려 있으면 닫는다 */
   onBack(): void {
-    if (this.dialog) { this.closeDialog(); return; }
-    if (!this.match) { this.scene.start('Title'); return; } // 온라인 연결 중
+    if (this.dialog) {
+      if (this.dialogKind === 'tutorial') markTutorialSeen(); // 뒤로가기로 닫아도 본 것으로
+      this.closeDialog();
+      return;
+    }
+    // 온라인 연결 중·연결 실패·상대가 끝낸 화면: 바로 메인으로
+    if (!this.match || (this.mode.kind === 'online' && this.finished)) { this.scene.start('Title'); return; }
     this.confirmExit();
   }
 
@@ -544,6 +582,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.dialogOnClose = null;
     if (this.mode.kind !== 'online' && this.phase === 'aiming' && this.isHumanTurn()) this.timer.resume();
     after?.();
+    for (const fn of this.afterDialog.splice(0)) fn();
   }
 
   // ---- 조작 안내 ----
@@ -622,15 +661,18 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     const label = this.add.text(WORLD_W / 2, WORLD_H / 2, `플레이어 ${n} 차례\n화면을 터치하세요`,
       { ...textStyle(40), align: 'center' }).setOrigin(0.5);
     this.overlay = this.add.container(0, 0, [bg, label]);
-    // 손을 뗄 때 닫는다: 누르는 순간 닫으면 같은 터치가 조준·발사로 이어진다
-    bg.once('pointerup', () => this.hideOverlay());
+    if (this.dialog) this.children.bringToTop(this.dialog); // 열린 창이 덮개 위에 오게
+    // 덮개 위에서 눌렀다가 뗄 때 닫는다: 앞 사람이 대고 있던 손가락을 떼는 것으로는 닫히지 않게
+    let pressed = false;
+    bg.on('pointerdown', () => { pressed = true; });
+    bg.on('pointerup', () => { if (pressed) this.hideOverlay(); });
   }
 
   private hideOverlay(): void {
     this.overlay?.destroy();
     this.overlay = undefined;
     this.phase = 'aiming';
-    if (!document.hidden) this.timer.resume();
+    if (!document.hidden && !this.dialog) this.timer.resume();
   }
 
   // ---- 그리기 ----
