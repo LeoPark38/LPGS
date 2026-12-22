@@ -681,3 +681,17 @@ test('the hard computer can be chosen from the menu', async ({ page }) => {
   await click(page, MENU.hard);
   await page.waitForFunction(() => window.__BOOM__!.scene() === 'Battle');
 });
+
+test('sound can be turned off during a battle from the help window', async ({ page }) => {
+  await localBattle(page);
+  await click(page, MENU.overlayTap);
+  await click(page, MENU.help);
+  await page.waitForTimeout(100);
+  await click(page, MENU.helpSound);
+  expect(await page.evaluate(() => localStorage.getItem('boomcrash.muted'))).toBe('1');
+  expect((await state(page))!.tutorial).toBe(true); // 창은 그대로 열려 있다
+  await page.waitForTimeout(100);
+  await page.screenshot({ path: 'test-results/help.png' });
+  await click(page, MENU.tutorialOk);
+  expect((await state(page))!.phase).toBe('aiming');
+});

@@ -16,6 +16,7 @@ import { TerrainView } from '../render/terrainView';
 import { TankView } from '../render/tankView';
 import { Hud } from '../render/hud';
 import { addButton } from '../render/button';
+import { addSoundButton, addVibrationButton } from '../render/settingButtons';
 import { BattleCamera } from '../render/battleCamera';
 import { explosion } from '../render/effects';
 import { PinnedUi } from '../render/view';
@@ -762,7 +763,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       markTutorialSeen();
       this.closeDialog();
     }, BTN.halfW);
-    this.dialog = this.ui.pin(this.add.container(0, 0, [bg, title, body, ok]), 'center');
+    const sound = addSoundButton(this, MENU.helpSound.x, MENU.helpSound.y), vib = addVibrationButton(this, MENU.helpVibration.x, MENU.helpVibration.y);
+    this.dialog = this.ui.pin(this.add.container(0, 0, [bg, title, body, ok, sound, vib]), 'center');
     this.children.bringToTop(this.ui.pin(pointer, 'right')); // [발사] 버튼과 함께 오른쪽 끝에, 어두운 막 위로
     this.dialog.once(Phaser.GameObjects.Events.DESTROY, () => pointer.destroy());
     this.dialogKind = 'tutorial';
