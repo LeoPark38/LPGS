@@ -3,7 +3,7 @@ import type { PlayerIndex, Winner } from '../logic/types';
 import type { BattleMode } from './BattleScene';
 import { addButton } from '../render/button';
 import type { BackHandler } from '../platform/back';
-import { MENU } from './layout';
+import { BTN, MENU } from './layout';
 import { FONT } from '../config/assets';
 import { WORLD_H, WORLD_W } from '../config/balance';
 
@@ -48,8 +48,8 @@ export class ResultScene extends Phaser.Scene implements BackHandler {
       if (this.mode.kind === 'online') this.scene.start('Lobby', { kind: this.mode.from });
       else this.scene.start('Battle', { mode: this.mode });
     };
-    addButton(this, MENU.retry.x, MENU.retry.y, '다시하기', retry, 180);
-    addButton(this, MENU.home.x, MENU.home.y, '메인으로', () => this.scene.start('Title'), 180);
+    addButton(this, MENU.retry.x, MENU.retry.y, '다시하기', retry, BTN.halfW);
+    addButton(this, MENU.home.x, MENU.home.y, '메인으로', () => this.scene.start('Title'), BTN.halfW);
   }
 }
 

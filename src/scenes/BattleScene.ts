@@ -18,6 +18,7 @@ import { COLORS, FONT } from '../config/assets';
 import { ONLINE, SIM_DT, TURN_SECONDS, WEAPONS, WORLD_H, WORLD_W } from '../config/balance';
 import { devOverrides } from '../config/devOverrides';
 import type { BackHandler } from '../platform/back';
+import { BTN, MENU } from './layout';
 
 export type BattleMode =
   | { kind: 'local' }
@@ -126,8 +127,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.tankViews = [new TankView(this, 0), new TankView(this, 1)];
     this.aimLine = this.add.graphics();
     this.shell = this.add.graphics();
-    this.hint = this.add.text(WORLD_W / 2, 130, '화면을 터치해 각도를 맞추고, [발사]를 누르고 있다가 떼세요!', textStyle(20)).setOrigin(0.5);
-    this.banner = this.add.text(WORLD_W / 2, 165, '', textStyle(24, '#ffd93d')).setOrigin(0.5).setVisible(false);
+    this.hint = this.add.text(WORLD_W / 2, 150, '화면을 터치해 각도를 맞추고, [발사]를 누르고 있다가 떼세요!', textStyle(26)).setOrigin(0.5);
+    this.banner = this.add.text(WORLD_W / 2, 190, '', textStyle(28, '#ffd93d')).setOrigin(0.5).setVisible(false);
 
     this.hud = new Hud(this, this.playerNames(), {
       onWeapon: (w) => { this.selected = w; },
@@ -135,7 +136,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       onMoveEnd: () => { this.moveDir = 0; },
       onFireDown: () => { if (this.canAct()) { this.moveDir = 0; this.chargeStart = this.time.now; } },
     });
-    addButton(this, 410, 40, '나가기', () => this.confirmExit(), 100, 40);
+    addButton(this, MENU.exit.x, MENU.exit.y, '나가기', () => this.confirmExit(), 120, 60);
 
     this.input.on('pointerdown', this.onPointerDown, this);
     this.input.on('pointermove', this.onPointerMove, this);
@@ -448,8 +449,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.lockInputIfReady();
     clearSession();
     this.add.rectangle(WORLD_W / 2, WORLD_H / 2, WORLD_W, WORLD_H, 0x000000, 0.6);
-    this.add.text(WORLD_W / 2, WORLD_H / 2 - 40, '상대가 대전을 끝냈어요', textStyle(36)).setOrigin(0.5);
-    addButton(this, WORLD_W / 2, WORLD_H / 2 + 50, '메인으로', () => this.scene.start('Title'));
+    this.add.text(WORLD_W / 2, MENU.endedHome.y - 100, '상대가 대전을 끝냈어요', textStyle(40)).setOrigin(0.5);
+    addButton(this, MENU.endedHome.x, MENU.endedHome.y, '메인으로', () => this.scene.start('Title'));
   }
 
   private finishOnline(winner: Winner, forfeitBy: PlayerIndex | null): void {
@@ -489,8 +490,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
 
   private showOnlineError(): void {
     clearSession();
-    this.add.text(WORLD_W / 2, WORLD_H / 2 - 40, '대전에 연결할 수 없어요', textStyle(36)).setOrigin(0.5);
-    addButton(this, WORLD_W / 2, WORLD_H / 2 + 50, '메인으로', () => this.scene.start('Title'));
+    this.add.text(WORLD_W / 2, MENU.endedHome.y - 100, '대전에 연결할 수 없어요', textStyle(40)).setOrigin(0.5);
+    addButton(this, MENU.endedHome.x, MENU.endedHome.y, '메인으로', () => this.scene.start('Title'));
   }
 
   /** 폰 뒤로가기: 나가기 확인 창을 열고, 열려 있으면 닫는다 */
@@ -506,10 +507,10 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     const online = this.mode.kind === 'online';
     if (!online) this.timer.pause();
     const bg = this.add.rectangle(WORLD_W / 2, WORLD_H / 2, WORLD_W, WORLD_H, 0x000000, 0.6).setInteractive();
-    const label = this.add.text(WORLD_W / 2, WORLD_H / 2 - 50, online ? '나가면 기권패가 됩니다.\n나갈까요?' : '대전을 그만두고 메인으로 갈까요?',
-      { ...textStyle(32), align: 'center' }).setOrigin(0.5);
-    const yes = addButton(this, WORLD_W / 2 - 100, WORLD_H / 2 + 50, '나가기', () => this.exit(), 180);
-    const no = addButton(this, WORLD_W / 2 + 100, WORLD_H / 2 + 50, '계속하기', () => this.closeDialog(), 180);
+    const label = this.add.text(WORLD_W / 2, MENU.leaveYes.y - 110, online ? '나가면 기권패가 됩니다.\n나갈까요?' : '대전을 그만두고 메인으로 갈까요?',
+      { ...textStyle(38), align: 'center' }).setOrigin(0.5);
+    const yes = addButton(this, MENU.leaveYes.x, MENU.leaveYes.y, '나가기', () => this.exit(), BTN.halfW);
+    const no = addButton(this, MENU.leaveNo.x, MENU.leaveNo.y, '계속하기', () => this.closeDialog(), BTN.halfW);
     this.dialog = this.add.container(0, 0, [bg, label, yes, no]);
   }
 

@@ -170,15 +170,15 @@ test('resuming a decided match without a server result shows the real result', a
 test('a player who was away when the room was cleaned up is not stuck', async ({ browser }) => {
   const [a, b] = await quickPair(browser, '?cleanupSec=1');
   await b.context().setOffline(true);
-  await click(a, { x: 410, y: 40 }); // 나가기
-  await click(a, { x: 540, y: 410 }); // 확인
+  await click(a, MENU.exit); // 나가기
+  await click(a, MENU.leaveYes); // 확인
   await a.waitForFunction(() => window.__BOOM__!.scene() === 'Title', null, { timeout: 10_000 });
   await b.waitForTimeout(4000); // 그사이 방이 지워진다
   await b.context().setOffline(false);
   // "상대가 대전을 끝냈어요" 안내가 뜨고, [메인으로]로 나갈 수 있어야 한다
   await b.waitForFunction(() => window.__BOOM__!.scene() !== 'Battle' || window.__BOOM__!.state()?.ended === true, null, { timeout: 20_000 });
   if ((await b.evaluate(() => window.__BOOM__!.scene())) === 'Battle') {
-    await click(b, { x: 640, y: 410 });
+    await click(b, MENU.endedHome);
     await b.waitForFunction(() => window.__BOOM__!.scene() === 'Title', null, { timeout: 5_000 });
   }
 });
@@ -198,8 +198,8 @@ test('the room-creating screen can be cancelled when the network drops', async (
 test('exit works while offline', async ({ browser }) => {
   const [a] = await quickPair(browser);
   await a.context().setOffline(true);
-  await click(a, { x: 410, y: 40 });
-  await click(a, { x: 540, y: 410 });
+  await click(a, MENU.exit);
+  await click(a, MENU.leaveYes);
   await a.waitForFunction(() => window.__BOOM__!.scene() === 'Title', null, { timeout: 5_000 });
 });
 

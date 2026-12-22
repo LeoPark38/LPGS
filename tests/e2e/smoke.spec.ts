@@ -78,7 +78,7 @@ test('tapping the turn overlay near the tank does not fire', async ({ page }) =>
 
 test('touching the screen sets the angle without firing', async ({ page }) => {
   const s = await localBattle(page);
-  await page.mouse.click(640, 200); // 덮개 닫기
+  await click(page, MENU.overlayTap); // 덮개 닫기
   const t = s.tanks[s.current];
   await page.mouse.move(t.x + 100, t.y - 100);
   await page.mouse.down();
@@ -93,7 +93,7 @@ test('touching the screen sets the angle without firing', async ({ page }) => {
 
 test('holding the fire button charges power and releasing fires', async ({ page }) => {
   await localBattle(page);
-  await page.mouse.click(640, 200);
+  await click(page, MENU.overlayTap);
   await page.mouse.move(MENU.fire.x, MENU.fire.y);
   await page.mouse.down();
   await page.waitForTimeout(600);
@@ -107,8 +107,8 @@ test('holding the fire button charges power and releasing fires', async ({ page 
 
 test('weapon selection resets to basic for the next player', async ({ page }) => {
   const s = await localBattle(page);
-  await page.mouse.click(640, 200);
-  await page.mouse.click(640, 670); // 폭발탄 버튼
+  await click(page, MENU.overlayTap);
+  await click(page, MENU.weaponBlast); // 폭발탄 버튼
   expect((await state(page))!.selected).toBe('blast');
   await page.evaluate(() => window.__BOOM__!.fire({ weapon: 'blast', angleDeg: 90, power: 30 }));
   // 다음 차례 덮개가 뜰 때(= 다음 턴 준비 완료)까지 기다린다
@@ -119,7 +119,7 @@ test('weapon selection resets to basic for the next player', async ({ page }) =>
 // ---- 폰 뒤로가기 버튼 (웹에서는 테스트 훅으로 같은 동작을 실행) ----
 test('back button in battle asks before leaving, and back again closes the question', async ({ page }) => {
   await localBattle(page);
-  await page.mouse.click(640, 200);
+  await click(page, MENU.overlayTap);
   await page.evaluate(() => window.__BOOM__!.back());
   expect((await state(page))!.dialog).toBe(true);
   await page.evaluate(() => window.__BOOM__!.back());

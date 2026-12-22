@@ -4,7 +4,7 @@ import type { PlayerIndex } from '../logic/types';
 import { saveSession } from '../online/session';
 import type { BackHandler } from '../platform/back';
 import { addButton, toast } from '../render/button';
-import { MENU } from './layout';
+import { BTN, MENU } from './layout';
 import { COLORS, FONT } from '../config/assets';
 import { ONLINE, WORLD_H, WORLD_W } from '../config/balance';
 
@@ -85,8 +85,8 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
   // ---- 초대코드 ----
   private showChoose(o: Online, rooms: Rooms): void {
     this.show('choose', [
-      this.button(MENU.createRoom, '방 만들기', () => void this.host(o, rooms), 220),
-      this.button(MENU.enterCode, '코드 입력', () => this.enterCode(o, rooms), 220),
+      this.button(MENU.createRoom, '방 만들기', () => void this.host(o, rooms), BTN.halfW),
+      this.button(MENU.enterCode, '코드 입력', () => this.enterCode(o, rooms), BTN.halfW),
       this.button(MENU.lobbyCancel, '돌아가기', () => this.backToTitle()),
     ]);
   }
@@ -110,10 +110,10 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     this.cleanup = async () => { stopWatch(); await rooms.removeRoom(o, roomId, code).catch(() => {}); };
     const shareText = `BoomCrash 같이 하자! 초대코드: ${code}`;
     this.show('hosting', [
-      this.label('친구에게 이 코드를 알려 주세요', 240, 26),
+      this.label('친구에게 이 코드를 알려 주세요', 230, 30),
       this.add.text(WORLD_W / 2, 330, code ?? '', style(96)).setOrigin(0.5).setColor('#ffd93d'),
       this.button(MENU.share, '공유하기', () => void this.share(shareText)),
-      this.label('친구를 기다리는 중...', 540, 24),
+      this.label('친구를 기다리는 중...', 530, 28),
       this.button(MENU.lobbyCancel, '취소', () => this.backToTitle()),
     ]);
   }
@@ -147,7 +147,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     };
     el.addEventListener('keydown', (e) => { if (e.key === 'Enter') void submit(); });
     this.show('entering', [
-      this.label('친구에게 받은 코드를 입력하세요', 240, 26),
+      this.label('친구에게 받은 코드를 입력하세요', 230, 30),
       input,
       this.button(MENU.join, '입장', () => void submit()),
       this.button(MENU.lobbyCancel, '돌아가기', () => this.showChoose(o, rooms)),

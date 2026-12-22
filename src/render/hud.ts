@@ -2,14 +2,16 @@ import * as Phaser from 'phaser';
 import type { Match } from '../logic/match';
 import type { WeaponId } from '../logic/types';
 import { COLORS, FONT } from '../config/assets';
-import { FUEL_MAX, MAX_HP, WEAPONS, WORLD_H, WORLD_W } from '../config/balance';
-import { MENU } from '../scenes/layout';
+import { FUEL_MAX, MAX_HP, WEAPONS, WORLD_W } from '../config/balance';
+import { HUD_BTN, MENU } from '../scenes/layout';
 
 const M = 24; // 화면 가장자리 여백 (노치 대비)
-const BAR_W = 300, BAR_H = 22;
-const BOTTOM_Y = WORLD_H - M - 26;
+const BAR_W = 300, BAR_H = 28;
+const BOTTOM_Y = MENU.moveLeft.y;
 const WEAPON_IDS: WeaponId[] = ['basic', 'blast', 'drill'];
-const GAUGE_W = 200, GAUGE_X = MENU.fire.x - 60 - 16 - GAUGE_W; // [발사] 버튼 바로 왼쪽
+const WEAPON_POS = { basic: MENU.weaponBasic, blast: MENU.weaponBlast, drill: MENU.weaponDrill };
+const GAUGE_W = 200, GAUGE_X = MENU.fire.x - HUD_BTN.fireW / 2 - 16 - GAUGE_W; // [발사] 버튼 바로 왼쪽
+const FUEL_X = MENU.moveRight.x + HUD_BTN.moveW / 2 + 16, FUEL_W = 120;
 
 export interface HudHandlers {
   onWeapon(w: WeaponId): void;
@@ -33,7 +35,7 @@ export interface HudState {
 
 interface Button { bg: Phaser.GameObjects.Rectangle; label: Phaser.GameObjects.Text; enabled: boolean }
 
-function text(scene: Phaser.Scene, x: number, y: number, s: string, size = 20): Phaser.GameObjects.Text {
+function text(scene: Phaser.Scene, x: number, y: number, s: string, size = 24): Phaser.GameObjects.Text {
   return scene.add.text(x, y, s, { fontFamily: FONT, fontSize: `${size}px`, color: COLORS.uiText, stroke: '#000000', strokeThickness: 3 });
 }
 
@@ -51,28 +53,31 @@ export class Hud {
 
   constructor(scene: Phaser.Scene, names: [string, string], private readonly handlers: HudHandlers) {
     this.bars = scene.add.graphics();
-    text(scene, M, M + BAR_H + 4, names[0], 18);
-    text(scene, WORLD_W - M, M + BAR_H + 4, names[1], 18).setOrigin(1, 0);
-    this.wind = text(scene, WORLD_W / 2, M, '', 24).setOrigin(0.5, 0);
-    this.timer = text(scene, WORLD_W / 2, M + 32, '', 22).setOrigin(0.5, 0);
-    this.turn = text(scene, WORLD_W / 2, M + 60, '', 22).setOrigin(0.5, 0).setColor('#ffd93d');
-    this.aim = text(scene, GAUGE_X + GAUGE_W, BOTTOM_Y - 14, '', 20).setOrigin(1, 0.5);
+    text(scene, M, M + BAR_H + 4, names[0], 24);
+    text(scene, WORLD_W - M, M + BAR_H + 4, names[1], 24).setOrigin(1, 0);
+    this.wind = text(scene, WORLD_W / 2, M - 4, '', 30).setOrigin(0.5, 0);
+    this.timer = text(scene, WORLD_W / 2, M + 32, '', 28).setOrigin(0.5, 0);
+    this.turn = text(scene, WORLD_W / 2, M + 66, '', 28).setOrigin(0.5, 0).setColor('#ffd93d');
+    this.aim = text(scene, GAUGE_X + GAUGE_W, BOTTOM_Y - 20, '', 26).setOrigin(1, 0.5);
 
-    this.moves = ([-1, 1] as const).map((dir, i) => {
-      const b = this.button(scene, M + 32 + i * 76, BOTTOM_Y, 64, 52, dir < 0 ? '◀' : '▶');
+    this.moves = ([-1, 1] as const).map((dir) => {
+      const p = dir < 0 ? MENU.moveLeft : MENU.moveRight;
+      const b = this.button(scene, p.x, p.y, HUD_BTN.moveW, HUD_BTN.moveH, dir < 0 ? '◀' : '▶');
+      b.label.setFontSize(34);
       b.bg.on('pointerdown', () => { if (b.enabled) handlers.onMoveStart(dir); });
       b.bg.on('pointerup', () => handlers.onMoveEnd());
       b.bg.on('pointerout', () => handlers.onMoveEnd());
       return b;
     });
 
-    this.fireButton = this.button(scene, MENU.fire.x, MENU.fire.y, 120, 60, '발사');
-    this.fireButton.label.setFontSize(26);
+    this.fireButton = this.button(scene, MENU.fire.x, MENU.fire.y, HUD_BTN.fireW, HUD_BTN.fireH, '발사');
+    this.fireButton.label.setFontSize(36);
     this.fireButton.bg.on('pointerdown', () => { if (this.fireButton.enabled) handlers.onFireDown(); });
 
     this.weapons = {} as Record<WeaponId, Button>;
-    WEAPON_IDS.forEach((w, i) => {
-      const b = this.button(scene, WORLD_W / 2 + (i - 1) * 124, BOTTOM_Y, 116, 52, '');
+    WEAPON_IDS.forEach((w) => {
+      const b = this.button(scene, WEAPON_POS[w].x, WEAPON_POS[w].y, HUD_BTN.weaponW, HUD_BTN.weaponH, '');
+      b.label.setFontSize(22);
       b.bg.on('pointerdown', () => { if (b.enabled) handlers.onWeapon(w); });
       this.weapons[w] = b;
     });
@@ -101,9 +106,9 @@ export class Hud {
       if (i === match.current && match.winner === null) g.lineStyle(3, 0xffffff, 1).strokeRect(x - 2, M - 2, BAR_W + 4, BAR_H + 4);
     });
     // 연료바
-    const fx = M + 180, fy = BOTTOM_Y - 8;
-    g.fillStyle(0x000000, 0.5).fillRect(fx, fy, 120, 16);
-    g.fillStyle(0xffd93d, 1).fillRect(fx + 2, fy + 2, 116 * (cur.fuel / FUEL_MAX), 12);
+    const fy = BOTTOM_Y - 10;
+    g.fillStyle(0x000000, 0.5).fillRect(FUEL_X, fy, FUEL_W, 20);
+    g.fillStyle(0xffd93d, 1).fillRect(FUEL_X + 2, fy + 2, (FUEL_W - 4) * (cur.fuel / FUEL_MAX), 16);
 
     const arrow = match.wind > 0 ? '→' : match.wind < 0 ? '←' : '·';
     this.wind.setText(`바람 ${arrow} ${Math.abs(match.wind)}`);
@@ -112,8 +117,8 @@ export class Hud {
     this.aim.setText(s.angleDeg === null ? '' : `각도 ${Math.round(s.angleDeg)}°${s.power === null ? '' : `  힘 ${s.power}`}`);
     // 힘 게이지: 누르고 있는 동안 차오른다
     if (s.angleDeg !== null) {
-      g.fillStyle(0x000000, 0.5).fillRect(GAUGE_X, BOTTOM_Y + 2, GAUGE_W, 16);
-      if (s.power !== null) g.fillStyle(0xff6b3d, 1).fillRect(GAUGE_X + 2, BOTTOM_Y + 4, (GAUGE_W - 4) * (s.power / 100), 12);
+      g.fillStyle(0x000000, 0.5).fillRect(GAUGE_X, BOTTOM_Y + 4, GAUGE_W, 22);
+      if (s.power !== null) g.fillStyle(0xff6b3d, 1).fillRect(GAUGE_X + 2, BOTTOM_Y + 6, (GAUGE_W - 4) * (s.power / 100), 18);
     }
 
     const active = this.inputEnabled && match.winner === null;
@@ -128,7 +133,7 @@ export class Hud {
 
   private button(scene: Phaser.Scene, x: number, y: number, w: number, h: number, label: string): Button {
     const bg = scene.add.rectangle(x, y, w, h, COLORS.ui, 0.75).setStrokeStyle(2, 0xffffff, 0.6).setInteractive();
-    return { bg, label: text(scene, x, y, label, 18).setOrigin(0.5), enabled: true };
+    return { bg, label: text(scene, x, y, label, 24).setOrigin(0.5), enabled: true };
   }
 
   private setButton(b: Button, enabled: boolean, selected: boolean): void {

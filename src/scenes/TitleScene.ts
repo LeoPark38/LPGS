@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import { addButton, toast, type MenuButton } from '../render/button';
+import { BTN } from './layout';
 import { sfx } from '../audio/sfx';
 import { clearSession, loadSession } from '../online/session';
 import { onlineConfigured } from '../online/firebase';
@@ -27,15 +28,15 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
     this.add.graphics()
       .fillGradientStyle(COLORS.sky[0], COLORS.sky[0], COLORS.sky[1], COLORS.sky[1], 1)
       .fillRect(0, 0, WORLD_W, WORLD_H);
-    this.add.text(WORLD_W / 2, 170, 'BoomCrash', {
+    this.add.text(WORLD_W / 2, 140, 'BoomCrash', {
       fontFamily: FONT, fontSize: '96px', fontStyle: 'bold', color: '#ffd93d', stroke: '#000000', strokeThickness: 10,
     }).setOrigin(0.5);
 
     // vs 컴퓨터 → 같은 줄에 [쉬움][보통]
     const ai = addButton(this, MENU.ai.x, MENU.ai.y, 'vs 컴퓨터', () => { ai.setVisible(false); aiSub.forEach((b) => b.setVisible(true)); });
     const aiSub = [
-      addButton(this, MENU.easy.x, MENU.easy.y, '쉬움', () => this.start({ kind: 'ai', difficulty: 'easy' }), 180),
-      addButton(this, MENU.normal.x, MENU.normal.y, '보통', () => this.start({ kind: 'ai', difficulty: 'normal' }), 180),
+      addButton(this, MENU.easy.x, MENU.easy.y, '쉬움', () => this.start({ kind: 'ai', difficulty: 'easy' }), BTN.halfW),
+      addButton(this, MENU.normal.x, MENU.normal.y, '보통', () => this.start({ kind: 'ai', difficulty: 'normal' }), BTN.halfW),
     ];
 
     // 서버 설정(.env.local)이 없는 빌드에서는 온라인을 막고 안내만 한다
@@ -48,8 +49,8 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
     // vs 친구 → 같은 줄에 [같은 폰으로][초대코드로]
     const friend = addButton(this, MENU.friend.x, MENU.friend.y, 'vs 친구', () => { friend.setVisible(false); friendSub.forEach((b) => b.setVisible(true)); });
     const friendSub = [
-      addButton(this, MENU.localPlay.x, MENU.localPlay.y, '같은 폰으로', () => this.start({ kind: 'local' }), 180),
-      addButton(this, MENU.invite.x, MENU.invite.y, '초대코드로', () => openLobby('invite'), 180),
+      addButton(this, MENU.localPlay.x, MENU.localPlay.y, '같은 폰으로', () => this.start({ kind: 'local' }), BTN.halfW),
+      addButton(this, MENU.invite.x, MENU.invite.y, '초대코드로', () => openLobby('invite'), BTN.halfW),
     ];
     [...aiSub, ...friendSub].forEach((b: MenuButton) => b.setVisible(false));
 
@@ -57,7 +58,7 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
     const sound = addButton(this, MENU.sound.x, MENU.sound.y, soundLabel(), () => {
       sfx.setMuted(!sfx.muted);
       sound.setLabel(soundLabel());
-    }, 180, 52);
+    }, 240, 64);
 
     this.input.on('pointerdown', () => sfx.unlock());
     void this.offerResume();
@@ -76,7 +77,7 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
       if (!this.scene.isActive() || this.resumeShown) return; // 화면을 떠났거나 이미 표시됨
       addButton(this, MENU.resume.x, MENU.resume.y, '▶ 대전 이어하기', () => {
         this.scene.start('Battle', { mode: { kind: 'online', ...session } });
-      }, 320);
+      }, 340, 64);
       this.resumeShown = true;
     } catch {
       /* 오프라인 등: 이어하기 버튼 없이 메뉴만 */
