@@ -17,6 +17,7 @@
     "@capacitor/android": "^8.7.1",
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.7.1",
+    "@capacitor/haptics": "^8.0.3",
     "firebase": "^13.5.1",
     "phaser": "^4.3.0"
   },

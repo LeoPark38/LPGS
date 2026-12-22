@@ -10,6 +10,7 @@ import type { TurnRecord } from '../online/protocol';
 import { clearSession } from '../online/session';
 import { gaugePower, pointerToAngle } from '../input/aim';
 import { sfx } from '../audio/sfx';
+import { vibrate } from '../platform/haptics';
 import { TerrainView } from '../render/terrainView';
 import { TankView } from '../render/tankView';
 import { Hud } from '../render/hud';
@@ -299,6 +300,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.phase = 'flying';
     this.timer.pause();
     sfx.play('fire');
+    if (this.isMine(m.current)) vibrate('light');
     const result = m.computeShot(input);
     this.lastShot[m.current] = { power: input.power, impact: result.impact };
     this.animateShell(result.path, () => {
@@ -330,6 +332,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       const boom = this.add.circle(impact.x, impact.y, WEAPONS[weapon].radius, 0xffa94d, 0.8);
       this.tweens.add({ targets: boom, scale: { from: 0.3, to: 1.2 }, alpha: 0, duration: 400, onComplete: () => boom.destroy() });
     }
+    if (damage.some((d, i) => d > 0 && this.isMine(i))) vibrate('heavy'); // 내 탱크가 맞았을 때
     damage.forEach((d, i) => {
       const t = m.tanks[i];
       if (d > 0) this.floatText(t.x, t.y - 40, `-${d}`);
@@ -440,6 +443,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       const shooter = m.tanks[rec.by];
       const path = simulateShot(m.terrain, m.tanks, shooter, rec.input, m.wind).path; // 연출용 (결과는 기록을 따름)
       sfx.play('fire');
+      if (this.isMine(rec.by)) vibrate('light');
       this.animateShell(path, land);
     };
 
@@ -682,6 +686,13 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   private floatText(x: number, y: number, s: string): void {
     const t = this.add.text(x, y, s, textStyle(26, '#ff4d4d')).setOrigin(0.5);
     this.tweens.add({ targets: t, y: y - 40, alpha: 0, duration: 1000, onComplete: () => t.destroy() });
+  }
+
+  /** 이 기기에서 조작하는 탱크인지 (진동용) */
+  private isMine(i: number): boolean {
+    if (this.mode.kind === 'local') return true;
+    if (this.mode.kind === 'ai') return i === 0;
+    return i === this.mode.me;
   }
 
   /** 화면 위쪽에 보여 줄 "누구 차례" 안내 */
