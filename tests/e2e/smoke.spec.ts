@@ -706,3 +706,13 @@ test('double-tapping vs computer does not start a match before choosing a level'
   await click(page, MENU.normal);
   await page.waitForFunction(() => window.__BOOM__!.scene() === 'Battle');
 });
+
+test('my next turn tells me the angle and power of my last shot', async ({ page }) => {
+  await localBattle(page);
+  for (let i = 0; i < 2; i++) { // 나 → 상대
+    await click(page, MENU.overlayTap);
+    await page.evaluate(() => window.__BOOM__!.fire({ weapon: 'basic', angleDeg: 90, power: 30 }));
+    await page.waitForFunction(() => window.__BOOM__!.state()!.phase === 'overlay', null, { timeout: 15_000 });
+  }
+  expect((await state(page))!.hint).toContain('각도 90° · 힘 30');
+});

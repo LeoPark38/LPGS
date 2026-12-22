@@ -33,7 +33,7 @@ export type BattleMode =
 /** waiting: 온라인에서 내 기록을 보내고 서버 응답을 기다리는 중 */
 type Phase = 'loading' | 'overlay' | 'aiming' | 'waiting' | 'flying' | 'over';
 type Protocol = typeof import('../online/protocol');
-interface LastShot { power: number; impact: Vec | null; note: string }
+interface LastShot { power: number; angleDeg: number; impact: Vec | null; note: string }
 
 const AIM_LINE = 110; // 포신 방향 점선 길이
 /** 내 탱크에서 이 안쪽을 누르면 각도 조절, 바깥을 끌면 맵 둘러보기 */
@@ -283,6 +283,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       lastShot: this.lastShot[m.current],
       connectError: this.connectError,
       turnLabel: this.turnLabel(),
+      hint: this.hint.text,
       previewEnd: this.previewEnd,
       camX: this.view.scrollX,
       camY: this.view.scrollY,
@@ -322,7 +323,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.focusCurrent(); // 이번 차례 탱크를 보여 줌
     this.selected = 'basic'; // 같은 폰 대전에서 앞 사람이 고른 포탄이 넘어가지 않게
     const last = this.lastShot[m.current];
-    this.hint.setText(last ? `지난번: 힘 ${last.power} → ${last.note}` : HINT);
+    this.hint.setText(last ? `지난번: 각도 ${Math.round(last.angleDeg)}° · 힘 ${last.power} → ${last.note}` : HINT);
     if (this.mode.kind !== 'local' && this.isHumanTurn() && this.pending.length === 0) sfx.play('turn'); // 같은 폰은 덮개가 알려 준다
     if (this.mode.kind === 'online') {
       this.turnStartedAt = Math.min(Date.now(), this.turnStartLimit);
@@ -426,7 +427,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     if (this.isMine(m.current)) vibrate('light');
     const result = m.computeShot(input);
     this.countShot(m.current, result.damage);
-    this.rememberShot(m.current, input.power, result.impact, result.damage);
+    this.rememberShot(m.current, input, result.impact, result.damage);
     this.animateShell(result.path, () => {
       const before = m.tanks.map((t) => ({ x: t.x, y: t.y }));
       m.applyShot(result);
@@ -452,9 +453,9 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   }
 
   /** 포탄을 적용하기 전에 부른다 (탱크 위치가 쏠 때 기준) */
-  private rememberShot(by: PlayerIndex, power: number, impact: Vec | null, damage: [number, number]): void {
+  private rememberShot(by: PlayerIndex, { power, angleDeg }: ShotInput, impact: Vec | null, damage: [number, number]): void {
     const foe = by === 0 ? 1 : 0, { tanks } = this.match!;
-    this.lastShot[by] = { power, impact, note: shotNote(tanks[by].x, tanks[foe].x, impact, damage[foe]) };
+    this.lastShot[by] = { power, angleDeg, impact, note: shotNote(tanks[by].x, tanks[foe].x, impact, damage[foe]) };
   }
 
   private animateShell(path: Vec[], onDone: () => void): void {
@@ -586,7 +587,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
 
     const land = () => {
       const before = m.tanks.map((t) => ({ x: t.x, y: t.y }));
-      if (rec.kind === 'shot') this.rememberShot(rec.by, rec.input.power, rec.result.impact ?? null, rec.result.damage ?? [0, 0]);
+      if (rec.kind === 'shot') this.rememberShot(rec.by, rec.input, rec.result.impact ?? null, rec.result.damage ?? [0, 0]);
       proto.applyRecord(m, rec);
       if (rec.kind === 'shot') {
         const r = rec.result;
