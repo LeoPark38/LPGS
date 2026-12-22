@@ -11,6 +11,8 @@ import { MENU } from './layout';
 import { FONT } from '../config/assets';
 import { WORLD_H, UI_W } from '../config/balance';
 
+const RESUME_RETRY_MS = 5000;
+
 /** 타이틀 + 메인 메뉴: vs 컴퓨터 / vs 온라인 / vs 친구 */
 export class TitleScene extends Phaser.Scene implements BackHandler {
   /** [대전 이어하기] 버튼이 떠 있는지 (테스트 훅용) */
@@ -87,7 +89,8 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
       }, 340, 64);
       this.resumeShown = true;
     } catch {
-      /* 오프라인 등: 이어하기 버튼 없이 메뉴만 */
+      // 오프라인 등: 메뉴만 보여 주고, 연결되면 버튼이 나오게 잠시 뒤 다시 확인
+      if (this.sys.isActive()) this.time.delayedCall(RESUME_RETRY_MS, () => void this.offerResume());
     }
   }
 

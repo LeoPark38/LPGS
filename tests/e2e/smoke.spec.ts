@@ -587,3 +587,37 @@ test('a touch taken over by the system does not press a menu button', async ({ b
   await page.waitForFunction(() => window.__BOOM__!.scene() === 'Title');
   await ctx.close();
 });
+
+test('two hands: a thumb left on the map does not keep the view away from my tank when firing', async ({ browser }) => {
+  const { ctx, page, touch } = await touchBattle(browser);
+  const home = (await state(page))!.camX, dir = home > 500 ? 1 : -1;
+  const thumb = { x: 640, y: 220, id: 1 }, held = { x: 640 + dir * 420, y: 220, id: 1 }, fire = { ...MENU.fire, id: 2 };
+  await touch('touchStart', [thumb]);
+  await touch('touchMove', [held]);
+  await page.waitForTimeout(150);
+  expect(Math.abs((await state(page))!.camX - home)).toBeGreaterThan(200);
+  await touch('touchStart', [held, fire]);
+  for (let i = 0; i < 12; i++) { // 올려둔 엄지는 조금씩 흔들린다
+    await touch('touchMove', [{ ...held, x: held.x + (i % 2) }, fire]);
+    await page.waitForTimeout(40);
+  }
+  await page.waitForTimeout(600);
+  expect(Math.abs((await state(page))!.camX - home)).toBeLessThan(30);
+  await touch('touchCancel', []);
+  await ctx.close();
+});
+
+test('two hands: lifting one move button keeps the other one moving', async ({ browser }) => {
+  const { ctx, page, touch } = await touchBattle(browser);
+  const right = { ...MENU.moveRight, id: 1 }, left = { ...MENU.moveLeft, id: 2 };
+  await touch('touchStart', [right]);
+  await page.waitForTimeout(100);
+  await touch('touchStart', [right, left]);
+  await touch('touchEnd', [right]);
+  const x = async () => { const s = (await state(page))!; return s.tanks[s.current].x; };
+  const before = await x();
+  await page.waitForTimeout(400);
+  expect(await x()).toBeLessThan(before - 5);
+  await touch('touchCancel', []);
+  await ctx.close();
+});

@@ -17,7 +17,8 @@ const FUEL_X = MENU.moveRight.x + HUD_BTN.moveW / 2 + 16, FUEL_W = 120;
 export interface HudHandlers {
   onWeapon(w: WeaponId): void;
   onMoveStart(dir: -1 | 1, pointerId: number): void;
-  onMoveEnd(): void;
+  /** pointerId 가 없으면 누가 누르고 있든 멈춘다 (입력 잠금) */
+  onMoveEnd(pointerId?: number): void;
   /** [발사]를 누름 (떼는 것은 씬이 화면 전체에서 받는다) */
   onFireDown(pointerId: number): void;
 }
@@ -77,8 +78,8 @@ export class Hud {
       const b = this.button(scene, 'left', p.x, p.y, HUD_BTN.moveW, HUD_BTN.moveH, dir < 0 ? '◀' : '▶');
       b.label.setFontSize(34);
       b.bg.on('pointerdown', (p: Phaser.Input.Pointer) => { if (b.enabled) handlers.onMoveStart(dir, p.id); });
-      b.bg.on('pointerup', () => handlers.onMoveEnd());
-      b.bg.on('pointerout', () => handlers.onMoveEnd());
+      b.bg.on('pointerup', (p: Phaser.Input.Pointer) => handlers.onMoveEnd(p.id));
+      b.bg.on('pointerout', (p: Phaser.Input.Pointer) => handlers.onMoveEnd(p.id));
       return b;
     });
 
