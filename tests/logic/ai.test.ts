@@ -26,7 +26,8 @@ function distances(d: Difficulty): number[] {
 }
 
 test('normal AI lands close to the enemy most of the time', () => {
-  const close = distances('normal').filter((d) => d < 60).length;
+  // 사람과 비슷하게 맞붙도록 일부러 오차를 둔다 (balance.ts 의 AI): 화면 너비의 1/10 남짓 안에는 떨어진다
+  const close = distances('normal').filter((d) => d < 150).length;
   expect(close / SEEDS.length).toBeGreaterThanOrEqual(0.6);
 });
 
