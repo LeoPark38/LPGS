@@ -65,8 +65,8 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
       if (this.leaving) return;
       if (this.kind === 'quick') this.startQuick(o, rooms);
       else this.showChoose(o, rooms);
-    } catch {
-      if (!this.leaving) this.showError();
+    } catch (e) {
+      if (!this.leaving) this.showError(e);
     }
   }
 
@@ -83,7 +83,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     this.show('searching', [status, this.button(MENU.lobbyCancel, '취소', () => this.backToTitle())]);
     q.result.then(
       ({ roomId, me }) => { this.cleanup = null; this.goBattle(roomId, me); },
-      (e: Error) => { if (e.message !== 'cancelled') this.showError(); },
+      (e: Error) => { timer.remove(); if (e.message !== 'cancelled') this.showError(e); },
     );
   }
 
@@ -101,8 +101,8 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     let created: { roomId: string; code: string | null };
     try {
       created = await rooms.createRoom(o, true);
-    } catch {
-      if (!this.leaving) this.showError();
+    } catch (e) {
+      if (!this.leaving) this.showError(e);
       return;
     }
     const { roomId, code } = created;
@@ -185,11 +185,11 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     this.scene.start('Title'); // cleanup은 SHUTDOWN에서
   }
 
-  private showError(): void {
+  private showError(e: unknown): void {
     if (this.leaving || !this.sys.isActive()) return; // 이미 다른 화면으로 떠남
     this.cleanup = null;
     this.show('error', [
-      this.label('인터넷 연결을 확인해 주세요'),
+      this.label(errorText(e)),
       this.button(MENU.lobbyCancel, '돌아가기', () => this.backToTitle()),
     ]);
   }
@@ -201,12 +201,19 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
   }
 
   private label(s: string, y = 330, size = 32): Phaser.GameObjects.Text {
-    return this.add.text(UI_W / 2, y, s, style(size)).setOrigin(0.5);
+    return this.add.text(UI_W / 2, y, s, { ...style(size), align: 'center' }).setOrigin(0.5);
   }
 
   private button(p: { x: number; y: number }, s: string, onClick: () => void, w?: number) {
     return addButton(this, p.x, p.y, s, onClick, w);
   }
+}
+
+/** 서버가 거절한 것이면(설정 문제) 원인 코드를 함께 보여 준다. 예: auth/admin-restricted-operation = 익명 로그인이 꺼져 있음 */
+function errorText(e: unknown): string {
+  const code = (e as { code?: string })?.code;
+  if (!code || code === 'auth/network-request-failed') return '인터넷 연결을 확인해 주세요';
+  return `서버에 연결하지 못했어요\n(${code})`;
 }
 
 function style(size: number): Phaser.Types.GameObjects.Text.TextStyle {

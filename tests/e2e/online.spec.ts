@@ -239,3 +239,18 @@ test('coming back late to my turn shows the time that is really left', async ({ 
   expect(s.remaining).toBeLessThan(24);
   expect(s.remaining).toBeGreaterThan(5);
 });
+
+test('a refused quick match shows the reason and lets me go back', async ({ browser }) => {
+  const p = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  await p.route('**/src/online/rooms.ts*', (r) => r.fulfill({ // 서버가 거절하는 상황
+    contentType: 'text/javascript',
+    body: `export const quickMatch = () => ({ cancel() {}, result: new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('x'), { code: 'PERMISSION_DENIED' })), 300)) });`,
+  }));
+  await p.goto('/');
+  await p.waitForFunction(() => window.__BOOM__?.scene() === 'Title');
+  await click(p, MENU.online);
+  await p.waitForFunction(() => window.__BOOM__!.lobbyState()?.phase === 'error', null, { timeout: 15_000 });
+  await p.waitForTimeout(1500); // 1초마다 돌던 "찾는 중" 타이머가 멈췄는지
+  await click(p, MENU.lobbyCancel);
+  await p.waitForFunction(() => window.__BOOM__!.scene() === 'Title', null, { timeout: 5_000 });
+});

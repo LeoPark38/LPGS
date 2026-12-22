@@ -63,6 +63,12 @@ export function moveTank(terrain: Terrain, tank: TankState, dir: -1 | 1, dt: num
   return t;
 }
 
+/** 탱크 복사 (structuredClone 은 업데이트가 안 된 오래된 폰의 웹뷰에 없다) */
+function copyTanks(tanks: [TankState, TankState]): [TankState, TankState] {
+  const copy = (t: TankState): TankState => ({ ...t, ammo: { ...t.ammo } });
+  return [copy(tanks[0]), copy(tanks[1])];
+}
+
 /** 한 판의 진행 상태와 규칙 */
 export class Match {
   readonly setup: MatchSetup;
@@ -104,7 +110,7 @@ export class Match {
 
   computeShot(input: ShotInput): ShotResult {
     const shooter = this.current;
-    const tanks = structuredClone(this.tanks) as [TankState, TankState];
+    const tanks = copyTanks(this.tanks);
     const ammo = tanks[shooter].ammo;
     if (ammo[input.weapon] > 0) ammo[input.weapon]--;
 
@@ -147,7 +153,7 @@ export class Match {
 
   applyShot(result: ShotResult): void {
     for (const c of result.carves) this.terrain.carve(c);
-    this.tanks = structuredClone(result.tanksAfter);
+    this.tanks = copyTanks(result.tanksAfter);
     this.winner = result.winner;
     if (this.winner === null) this.nextTurn();
   }
